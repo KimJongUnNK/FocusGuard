@@ -106,6 +106,8 @@ pub fn settings_path() -> PathBuf {
 #[serde(default)]
 pub struct Settings {
     pub blocklist: Vec<String>,
+    /// Apps, die im Fokus sofort beendet werden (Prozessname ohne .exe)
+    pub app_blocklist: Vec<String>,
     pub camera_index: u32,
     pub last_duration_min: u32,
     /// Mindest-Konfidenz für "Handy" (0..1)
@@ -132,6 +134,7 @@ impl Default for Settings {
     fn default() -> Self {
         Settings {
             blocklist: DEFAULT_BLOCKLIST.iter().map(|s| s.to_string()).collect(),
+            app_blocklist: crate::apps::DEFAULT_APPS.iter().map(|s| s.to_string()).collect(),
             camera_index: 0,
             last_duration_min: 45,
             phone_score: 0.35,
@@ -168,6 +171,7 @@ impl Settings {
     pub fn sanitize(&mut self) {
         let d = Settings::default();
         self.blocklist = normalize_blocklist(&self.blocklist);
+        self.app_blocklist = crate::apps::normalize_apps(&self.app_blocklist);
         if self.blocklist.is_empty() {
             self.blocklist = d.blocklist.clone();
         }

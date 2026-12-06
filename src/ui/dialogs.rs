@@ -14,7 +14,7 @@ pub const HTTPS_CONSENT: &str = "Damit auf https-Seiten (YouTube, Instagram, ...
 erscheint, installiert Focus Guard ein Zertifikat in Windows.\n\n\
 •  Es gilt NUR für die Seiten aus deiner Liste. Für alles andere (Banking, Google, ...) ist es wertlos.\n\
 •  Der Schlüssel der Zertifikatsstelle wird gleich nach dem Ausstellen gelöscht.\n\
-•  Du kannst es unter \"Gesperrte Seiten\" jederzeit wieder entfernen.\n\n\
+•  Du kannst es unter \"Gesperrt\" jederzeit wieder entfernen.\n\n\
 Ohne das zeigt der Browser bei YouTube & Co. nur \"Verbindung abgelehnt\". Gesperrt ist es trotzdem.";
 
 pub enum Outcome<T> {
@@ -130,13 +130,14 @@ impl Emergency {
 
 pub struct Sites {
     pub text: String,
+    pub apps: String,
     pub msg: String,
     pub readonly: bool,
 }
 
 pub enum SitesAction {
     None,
-    Save(Vec<String>),
+    Save(Vec<String>, Vec<String>),
     Cancel,
     HttpsOn(Vec<String>),
     HttpsOff,
@@ -144,9 +145,10 @@ pub enum SitesAction {
 }
 
 impl Sites {
-    pub fn new(list: &[String], readonly: bool) -> Self {
+    pub fn new(list: &[String], apps: &[String], readonly: bool) -> Self {
         Sites {
             text: list.join("\n"),
+            apps: apps.iter().map(|a| crate::apps::display_name(a)).collect::<Vec<_>>().join("\n"),
             msg: if readonly { "Während des Fokus gesperrt. Das ist Absicht.".into() } else { String::new() },
             readonly,
         }
@@ -167,7 +169,7 @@ impl Sites {
 
     pub fn ui(&mut self, ui: &mut Ui, https: HttpsState) -> SitesAction {
         ui.set_width(width(ui, 560.0));
-        ui.label(RichText::new("Gesperrte Seiten").font(black(28.0)));
+        ui.label(RichText::new("Gesperrt im Fokus").font(black(28.0)));
         super::widgets::rule(ui, 3.0);
         ui.label(
             RichText::new(
@@ -176,12 +178,28 @@ impl Sites {
             )
             .color(MUTE),
         );
-        egui::ScrollArea::vertical().max_height(260.0).show(ui, |ui| {
+        egui::ScrollArea::vertical().id_salt("sites").max_height(200.0).show(ui, |ui| {
             ui.add_enabled(
                 !self.readonly,
                 TextEdit::multiline(&mut self.text)
                     .hint_text("https://www.youtube.com\ninstagram.com\ntiktok.com")
-                    .desired_rows(9)
+                    .desired_rows(7)
+                    .desired_width(f32::INFINITY)
+                    .margin(egui::Margin::symmetric(12, 10)),
+            );
+        });
+        ui.add_space(6.0);
+        ui.label(RichText::new("Gesperrte Apps").font(bold(17.0)));
+        ui.label(
+            RichText::new("Werden im Fokus sofort beendet. Ein Name pro Zeile, wie im Task-Manager unter Details (ohne .exe).")
+                .color(MUTE),
+        );
+        egui::ScrollArea::vertical().id_salt("apps").max_height(90.0).show(ui, |ui| {
+            ui.add_enabled(
+                !self.readonly,
+                TextEdit::multiline(&mut self.apps)
+                    .hint_text("WhatsApp\nZapFast")
+                    .desired_rows(3)
                     .desired_width(f32::INFINITY)
                     .margin(egui::Margin::symmetric(12, 10)),
             );
@@ -233,7 +251,14 @@ impl Sites {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if solid_button(ui, "Speichern", !self.readonly).clicked() {
                     if let Some(d) = self.domains() {
-                        act = SitesAction::Save(d);
+                        let lines: Vec<&str> = self.apps.lines().filter(|l| !l.trim().is_empty()).collect();
+                        let bad: Vec<&str> =
+                            lines.iter().filter(|l| crate::apps::normalize_app(l).is_none()).map(|l| l.trim()).collect();
+                        if bad.is_empty() {
+                            act = SitesAction::Save(d, crate::apps::normalize_apps(&lines));
+                        } else {
+                            self.msg = format!("Diese App kann nicht gesperrt werden: {}", bad.join(", "));
+                        }
                     }
                 }
             });

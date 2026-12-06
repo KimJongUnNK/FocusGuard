@@ -14,7 +14,7 @@
 
 **Ein Knopf. Draufdrücken. Lernen.**
 
-Focus Guard sperrt YouTube, Instagram, TikTok & Co. für die Zeit, die du einstellst. Die Webcam passt auf:
+Focus Guard sperrt YouTube, Instagram, TikTok & Co. und Apps wie WhatsApp für die Zeit, die du einstellst. Die Webcam passt auf:
 nimmst du das Handy in die Hand, wird der Bildschirm rot und eine Sirene geht los. Wer eine gesperrte Seite öffnet, sieht nur:
 
 <p align="center"><img src="docs/sperrseite.png" alt="Sperrseite: NEIN, NOCH NICHT! WEITER LERNEN!" width="720"></p>
@@ -42,7 +42,7 @@ Tipp: Rechtsklick auf die Datei → **An Start anheften**, dann ist sie immer gr
 <table>
 <tr>
 <td width="33%" align="center"><img src="docs/start.png" alt="Startbildschirm" width="260"><br><b>1. Zeit wählen</b><br><sub>− / + oder 15 · 25 · 45 · 1h · 1h30 · 2h.<br>Oder die Zeit anklicken und selbst tippen: <code>50</code>, <code>1h20</code>, <code>2h</code>.</sub></td>
-<td width="33%" align="center"><img src="docs/seiten.png" alt="Gesperrte Seiten" width="260"><br><b>2. Seiten festlegen</b><br><sub>„Gesperrte Seiten“ anklicken. Ein Link pro Zeile. YouTube, Instagram, TikTok usw. sind schon drin.</sub></td>
+<td width="33%" align="center"><img src="docs/seiten.png" alt="Gesperrte Seiten" width="260"><br><b>2. Seiten & Apps festlegen</b><br><sub>„Gesperrt: … Seiten, … Apps“ anklicken. Ein Link bzw. App-Name pro Zeile. YouTube, Instagram, TikTok, WhatsApp und ZapFast sind schon drin.</sub></td>
 <td width="33%" align="center"><img src="docs/fokus.png" alt="Fokus läuft" width="260"><br><b>3. Play drücken</b><br><sub>Seiten sind gesperrt, der Ring zählt runter. Wenn die Zeit um ist, ist alles automatisch wieder frei.</sub></td>
 </tr>
 </table>
@@ -66,6 +66,15 @@ Unter dem Ring steht **Notausstieg**. Drei Schritte, damit du es dir gut überle
 <summary><b>Der Alarm geht los, obwohl ich kein Handy habe.</b></summary>
 
 Im roten Bild auf **Fehlalarm: 60 s Pause** klicken. Geht 3-mal pro Session.
+</details>
+
+<details>
+<summary><b>Welche Apps werden gesperrt und wie füge ich welche hinzu?</b></summary>
+
+Standardmäßig **WhatsApp** und **ZapFast**. Öffnest du eine davon im Fokus, wird sie sofort geschlossen und es kommt
+„ÄTSCH! … ist gesperrt. Du musst noch lernen.“ Weitere Apps: unten auf **Gesperrt: …** klicken und den Namen eintragen,
+wie er im Task-Manager unter **Details** steht, ohne `.exe` (z.B. `Discord`, `Telegram`, `Spotify`).
+Windows selbst und Focus Guard lassen sich nicht sperren.
 </details>
 
 <details>
@@ -110,13 +119,13 @@ Browser einmal neu laden oder neu starten. Hilft das nicht: Windows-Taste, `cmd`
 YouTube, Instagram & Co. laufen über https. Ein Browser zeigt dort nur dann die Sperrseite, wenn er einem Zertifikat
 vertraut. Ohne Einrichtung ist die Seite **trotzdem gesperrt**, du siehst nur „Verbindung abgelehnt“ statt der Nachricht.
 
-Die App fragt beim ersten Start einmal. Später: **Gesperrte Seiten → Für https einrichten** (danach **Testen**).
+Die App fragt beim ersten Start einmal. Später: **Gesperrt → Für https einrichten** (danach **Testen**).
 
 - Das Zertifikat hat eine *Name Constraint*: gültig **nur** für die Domains deiner Liste. Für Banking, Google usw. wertlos.
   Ein Test beweist das: ein google.com-Zertifikat derselben CA wird abgelehnt.
 - Der Schlüssel der Zertifizierungsstelle existiert nur im Speicher und wird sofort verworfen.
 - Ändert sich die Liste, wird neu ausgestellt. Gültigkeit 1 Jahr, Erneuerung automatisch.
-- Entfernen: **Gesperrte Seiten → Zertifikat entfernen**. Gelöscht wird über den Fingerabdruck, nie über den Namen.
+- Entfernen: **Gesperrt → Zertifikat entfernen**. Gelöscht wird über den Fingerabdruck, nie über den Namen.
 - Chrome und Edge nutzen den Windows-Speicher. **Firefox**: in `about:config` `security.enterprise_roots.enabled` auf `true`.
 
 ### So erkennt es das Handy

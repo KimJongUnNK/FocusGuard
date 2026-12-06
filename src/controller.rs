@@ -39,6 +39,11 @@ pub struct Controller {
     violating_since: Option<Instant>,
     https_job: Option<JoinHandle<Result<String, String>>>,
     pub notices: Vec<Notice>,
+    apps: Option<crate::apps::AppGuard>,
+    app_tx: Sender<String>,
+    app_rx: Receiver<String>,
+    /// Zuletzt beendete App und wann (für die "Ätsch"-Meldung)
+    pub app_blocked: Option<(String, Instant)>,
 }
 
 impl Controller {
@@ -52,6 +57,7 @@ impl Controller {
         wake: Wake,
     ) -> Self {
         let (tx, rx) = channel();
+        let (app_tx, app_rx) = channel();
         Controller {
             settings,
             settings_path,
@@ -69,6 +75,10 @@ impl Controller {
             violating_since: None,
             https_job: None,
             notices: Vec::new(),
+            apps: None,
+            app_tx,
+            app_rx,
+            app_blocked: None,
         }
     }
 
@@ -164,6 +174,24 @@ impl Controller {
     fn start_services(&mut self) {
         self.start_blockpage();
         self.start_worker();
+        self.start_app_guard();
+    }
+
+    fn start_app_guard(&mut self) {
+        self.apps = None;
+        while self.app_rx.try_recv().is_ok() {}
+        self.apps = Some(crate::apps::AppGuard::start(
+            self.settings.app_blocklist.clone(),
+            crate::apps::SystemProcs,
+            Duration::from_millis(800),
+            self.app_tx.clone(),
+            self.wake.clone(),
+        ));
+    }
+
+    pub fn set_app_blocklist(&mut self, list: Vec<String>) {
+        self.settings.app_blocklist = crate::apps::normalize_apps(&list);
+        self.save_settings();
     }
 
     /// Sperrseite hochfahren. Fehler hier schwächen die Sperre nicht (Verbindung bleibt dann abgelehnt).
@@ -210,6 +238,11 @@ impl Controller {
         }
         while let Ok(ev) = self.rx.try_recv() {
             self.on_cam(ev);
+        }
+        while let Ok(app) = self.app_rx.try_recv() {
+            if self.active() {
+                self.app_blocked = Some((app, Instant::now()));
+            }
         }
         if self.active() && self.session.expired() {
             self.finish("timer", "");
@@ -297,6 +330,8 @@ impl Controller {
             }
             Ok(sum) => {
                 self.blockpage = None;
+                self.apps = None;
+                self.app_blocked = None;
                 let mins = ((sum.end - sum.start) / 60.0).round() as i64;
                 if reason == "timer" {
                     let x = if sum.phone_events == 1 { "1 Mal".to_string() } else { format!("{} Mal", sum.phone_events) };
@@ -374,6 +409,7 @@ impl Controller {
             w.stop(Duration::from_secs(3));
         }
         self.blockpage = None;
+        self.apps = None;
         self.end_violation();
     }
 

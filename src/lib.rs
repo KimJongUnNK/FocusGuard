@@ -1,6 +1,7 @@
 //! Focus Guard: Fokus-Modus mit Seitensperre und Handy-Erkennung.
 
 pub mod alarm;
+pub mod apps;
 pub mod blocker;
 pub mod blockpage;
 pub mod camera;

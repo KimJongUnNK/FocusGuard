@@ -351,8 +351,9 @@ impl FocusApp {
                 match s.ui(ui, https) {
                     SitesAction::None => {}
                     SitesAction::Cancel => keep = false,
-                    SitesAction::Save(list) => {
+                    SitesAction::Save(list, apps) => {
                         let https_on = self.ctl.settings.https_page && list != self.ctl.settings.blocklist;
+                        self.ctl.set_app_blocklist(apps);
                         self.ctl.set_blocklist(list);
                         if https_on {
                             self.ctl.set_https(true); // Zertifikat passt zur neuen Liste
@@ -473,7 +474,7 @@ impl FocusApp {
         self.set_minutes(step_minutes(self.minutes, up));
     }
     pub fn open_sites(&mut self) {
-        self.dialogs.push_back(Dialog::Sites(Sites::new(&self.ctl.settings.blocklist, self.ctl.active())));
+        self.dialogs.push_back(Dialog::Sites(Sites::new(&self.ctl.settings.blocklist, &self.ctl.settings.app_blocklist, self.ctl.active())));
     }
     pub fn open_emergency(&mut self) {
         self.dialogs.push_back(Dialog::Emergency(Emergency::new(10)));
@@ -553,9 +554,10 @@ impl FocusApp {
             } else if !self.ctl.starting() {
                 self.duration_bar(&mut dock_ui);
                 dock_ui.add_space(4.0);
-                let n = self.ctl.settings.blocklist.len();
-                if widgets::link(&mut dock_ui, &format!("Gesperrte Seiten ({n})"), false).clicked() && self.dialogs.is_empty() {
-                    self.dialogs.push_back(Dialog::Sites(Sites::new(&self.ctl.settings.blocklist, false)));
+                let (n, a) = (self.ctl.settings.blocklist.len(), self.ctl.settings.app_blocklist.len());
+                let label = if a > 0 { format!("Gesperrt: {n} Seiten, {a} Apps") } else { format!("Gesperrte Seiten ({n})") };
+                if widgets::link(&mut dock_ui, &label, false).clicked() && self.dialogs.is_empty() {
+                    self.dialogs.push_back(Dialog::Sites(Sites::new(&self.ctl.settings.blocklist, &self.ctl.settings.app_blocklist, false)));
                 }
             }
             // Tastatur: Enter/Leertaste startet, Pfeile ändern die Dauer (nicht beim Tippen)
@@ -578,9 +580,49 @@ impl FocusApp {
             }
         });
         self.update_ui(&ctx);
+        self.app_blocked_ui(&ctx);
         self.dialog_ui(&ctx);
         self.toasts_ui(&ctx);
         self.overlay(&ctx);
+    }
+
+    /// "Ätsch"-Fenster, wenn eine gesperrte App geöffnet wurde: 5 s, immer im Vordergrund, mittig.
+    fn app_blocked_ui(&mut self, ctx: &egui::Context) {
+        let Some((app, since)) = self.ctl.app_blocked.clone() else { return };
+        if !self.ctl.active() || since.elapsed() > Duration::from_secs(5) {
+            self.ctl.app_blocked = None;
+            return;
+        }
+        let size = vec2(720.0, 400.0);
+        let mut vb = egui::ViewportBuilder::default()
+            .with_title("Focus Guard: Ätsch")
+            .with_decorations(false)
+            .with_inner_size(size)
+            .with_resizable(false)
+            .with_window_level(egui::WindowLevel::AlwaysOnTop)
+            .with_taskbar(false);
+        if let Some(m) = ctx.input(|i| i.viewport().monitor_size) {
+            vb = vb.with_position(pos2(((m.x - size.x) / 2.0).max(0.0), ((m.y - size.y) / 2.0).max(0.0)));
+        }
+        let mins = (self.ctl.session.remaining() / 60.0).ceil() as u32;
+        let mut close = false;
+        ctx.show_viewport_immediate(egui::ViewportId::from_hash_of("app-blocked"), vb, |ui, _| {
+            let ctx = ui.ctx().clone();
+            egui::CentralPanel::default().frame(egui::Frame::new().fill(PAPER).inner_margin(egui::Margin::symmetric(48, 40))).show(ui, |ui| {
+                ui.label(RichText::new("ÄTSCH!").font(black(96.0)).color(RED));
+                ui.add_space(4.0);
+                ui.label(RichText::new(format!("{app} ist gesperrt.")).font(black(30.0)).color(INK));
+                ui.label(RichText::new(format!("Du musst noch lernen. Noch {} im Fokus.", fmt_minutes(mins.max(1)))).font(bold(18.0)).color(MUTE));
+                ui.add_space(24.0);
+                if widgets::solid_button(ui, "Okay, weiter lernen", true).clicked() {
+                    close = true;
+                }
+            });
+            ctx.request_repaint_after(Duration::from_millis(250));
+        });
+        if close {
+            self.ctl.app_blocked = None;
+        }
     }
 
     /// Update-Knopf oben rechts, nur außerhalb des Fokus.

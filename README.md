@@ -1,46 +1,111 @@
-# Focus Guard
+<p align="center">
+  <img src="docs/banner.png" alt="Focus Guard – Handy weg. Weiter lernen." width="100%">
+</p>
 
-Ein runder Knopf. Draufdrücken: Seiten gesperrt, Kamera wacht, Timer läuft.
-Handy in der Hand → roter Vollbild-Alarm + Sirene. Gesperrte Seiten zeigen:
-**NEIN, NOCH NICHT! WEITER LERNEN!**
+<p align="center">
+  <a href="https://github.com/KimJongUnNK/FocusGuard/releases/latest/download/FocusGuard.exe">
+    <img src="https://img.shields.io/badge/Download-FocusGuard.exe-FF2D3D?style=for-the-badge&logo=windows&logoColor=white" alt="Download FocusGuard.exe">
+  </a>
+  <br>
+  <sub>Windows 10 / 11 · 64 Bit · eine Datei · kostenlos</sub>
+</p>
 
-Eine einzige `FocusGuard.exe`, geschrieben in Rust. Kein Installer, kein Entpacken, keine Zusatz-DLLs
-(auch kein „Visual C++ Redistributable“), startet sofort. Windows 10 oder 11, 64 Bit.
-Alles läuft lokal: Kamerabilder werden weder gespeichert noch gesendet.
+---
 
-## Installieren
+**Ein Knopf. Draufdrücken. Lernen.**
 
-1. Rechts bei **Releases** die neueste Version öffnen, **`FocusGuard.exe`** herunterladen.
-2. Doppelklick. Windows fragt nach Administrator-Rechten: **Ja**. Die braucht die App, um Seiten zu sperren.
+Focus Guard sperrt YouTube, Instagram, TikTok & Co. für die Zeit, die du einstellst. Die Webcam passt auf:
+nimmst du das Handy in die Hand, wird der Bildschirm rot und eine Sirene geht los. Wer eine gesperrte Seite öffnet, sieht nur:
 
-**„Der Computer wurde durch Windows geschützt“?** Die exe ist nicht kostenpflichtig signiert, darum warnt
-SmartScreen. **Weitere Informationen** → **Trotzdem ausführen**. Einmalig.
+<p align="center"><img src="docs/sperrseite.png" alt="Sperrseite: NEIN, NOCH NICHT! WEITER LERNEN!" width="720"></p>
 
-Jede Änderung wird auf GitHub automatisch gebaut und getestet (Unit-Tests + Selbsttest der fertigen exe auf Windows).
-Nur wenn alles grün ist, entsteht ein Release.
+Alles bleibt auf deinem Laptop. Kamerabilder werden weder gespeichert noch irgendwohin geschickt.
 
-## Bedienung
+## Installieren in 3 Schritten
 
-| Was | Wie |
-|---|---|
-| Fokus starten | Auf den Knopf klicken (oder Enter / Leertaste) |
-| Dauer einstellen | **−** / **+** (5-Min.-Schritte), Schnellwahl 15 · 25 · 45 · 1h · 1h30 · 2h, Mausrad / Pfeiltasten, oder **die Zeit anklicken und selbst tippen**: `50`, `1:15`, `2h`, `1h30`, `1,5 h`, Enter. 1 Min. bis 8 Std. |
-| Seiten eintragen | **Gesperrte Seiten (n)** unter dem Knopf. Ein Link pro Zeile, ganze URLs gehen auch |
-| Notausstieg | Roter Link unter dem Ring, nur im Fokus. Drei Schritte, siehe unten |
+**1. Herunterladen.** Auf den roten **Download**-Knopf oben klicken. Die Datei `FocusGuard.exe` landet in deinem Download-Ordner.
 
-Während des Fokus sind Liste und Einstellungen gesperrt. Fenster schließen beendet nicht, es minimiert nur.
+**2. Starten.** Doppelklick auf `FocusGuard.exe`.
 
-### Notausstieg, 3 Schritte
+**3. Zweimal „Ja“ bzw. „Trotzdem ausführen“.**
+
+| Windows fragt … | Du klickst … | Warum? |
+|---|---|---|
+| „Der Computer wurde durch Windows geschützt“ | **Weitere Informationen** → **Trotzdem ausführen** | Die App ist neu und nicht kostenpflichtig signiert. Kommt nur beim ersten Mal. |
+| „Möchten Sie zulassen, dass diese App Änderungen vornimmt?“ | **Ja** | Ohne Admin-Rechte kann die App keine Seiten sperren. |
+
+Fertig. Kein Installer, nichts zum Entpacken, nichts Zusätzliches zu installieren.
+Tipp: Rechtsklick auf die Datei → **An Start anheften**, dann ist sie immer griffbereit.
+
+## So geht's
+
+<table>
+<tr>
+<td width="33%" align="center"><img src="docs/start.png" alt="Startbildschirm" width="260"><br><b>1. Zeit wählen</b><br><sub>− / + oder 15 · 25 · 45 · 1h · 1h30 · 2h.<br>Oder die Zeit anklicken und selbst tippen: <code>50</code>, <code>1h20</code>, <code>2h</code>.</sub></td>
+<td width="33%" align="center"><img src="docs/seiten.png" alt="Gesperrte Seiten" width="260"><br><b>2. Seiten festlegen</b><br><sub>„Gesperrte Seiten“ anklicken. Ein Link pro Zeile. YouTube, Instagram, TikTok usw. sind schon drin.</sub></td>
+<td width="33%" align="center"><img src="docs/fokus.png" alt="Fokus läuft" width="260"><br><b>3. Play drücken</b><br><sub>Seiten sind gesperrt, der Ring zählt runter. Wenn die Zeit um ist, ist alles automatisch wieder frei.</sub></td>
+</tr>
+</table>
+
+<p align="center"><img src="docs/alarm.png" alt="Alarm: Handy weg." width="720"><br><sub>Handy in der Hand? Vollbild-Alarm mit Sirene, bis es wieder weg ist.</sub></p>
+
+**Wichtig:** Die Webcam muss dich sehen. Laptop so hinstellen, dass Oberkörper und Hände im Bild sind.
+
+## Häufige Fragen
+
+<details>
+<summary><b>Ich muss wirklich früher aufhören. Was jetzt?</b></summary>
+
+Unter dem Ring steht **Notausstieg**. Drei Schritte, damit du es dir gut überlegst:
 1. Grund aufschreiben (mind. 10 Zeichen).
-2. `ICH BRECHE MEINEN FOKUS AB` selbst tippen. Einfügen geht nicht.
+2. `ICH BRECHE MEINEN FOKUS AB` selbst abtippen. Einfügen geht nicht.
 3. 30 Sekunden warten, dann „Fokus beenden“.
+</details>
 
-Jeder Notausstieg landet mit Grund in `stats.json`.
+<details>
+<summary><b>Der Alarm geht los, obwohl ich kein Handy habe.</b></summary>
 
-### Fehlalarm-Pause
-Im roten Vollbild gibt es „Fehlalarm: 60 s Pause“. Max. 3 pro Session, sonst wäre es ein Schlupfloch.
+Im roten Bild auf **Fehlalarm: 60 s Pause** klicken. Geht 3-mal pro Session.
+</details>
 
-## Sperrseite bei https (einmal einrichten)
+<details>
+<summary><b>Kann ich das Fenster zumachen?</b></summary>
+
+Während des Fokus wird es nur minimiert. Die Sperre läuft weiter, bis die Zeit um ist.
+</details>
+
+<details>
+<summary><b>Beim Start kommt eine Frage zur „Sperrseite für https“.</b></summary>
+
+Mit **Einrichten** siehst du bei YouTube & Co. die Nachricht „NEIN, NOCH NICHT! WEITER LERNEN!“.
+Mit **Später** sind die Seiten trotzdem gesperrt, der Browser zeigt nur einen Verbindungsfehler. Beides funktioniert.
+</details>
+
+<details>
+<summary><b>„Kamera nicht verfügbar“</b></summary>
+
+Webcam angeschlossen? Unter **Einstellungen → Datenschutz (und Sicherheit) → Kamera** muss der Zugriff für Desktop-Apps erlaubt sein.
+Und keine andere App (Zoom, Teams …) darf die Kamera gerade benutzen.
+</details>
+
+<details>
+<summary><b>Eine Seite ist nach dem Fokus immer noch gesperrt.</b></summary>
+
+Browser einmal neu laden oder neu starten. Hilft das nicht: Windows-Taste, `cmd` tippen, **Als Administrator ausführen**, dann
+`"%USERPROFILE%\Downloads\FocusGuard.exe" --cleanup` eingeben. Das entfernt jede Sperre sofort.
+</details>
+
+<details>
+<summary><b>Wie werde ich die App wieder los?</b></summary>
+
+`FocusGuard.exe --cleanup` ausführen (siehe oben), dann die Datei löschen. Einstellungen liegen in `%APPDATA%\FocusGuard`, den Ordner kannst du auch löschen.
+</details>
+
+---
+
+## Für Neugierige: Technik & Details
+
+### Sperrseite bei https (einmal einrichten)
 
 YouTube, Instagram & Co. laufen über https. Ein Browser zeigt dort nur dann die Sperrseite, wenn er einem Zertifikat
 vertraut. Ohne Einrichtung ist die Seite **trotzdem gesperrt**, du siehst nur „Verbindung abgelehnt“ statt der Nachricht.
@@ -54,7 +119,7 @@ Die App fragt beim ersten Start einmal. Später: **Gesperrte Seiten → Für htt
 - Entfernen: **Gesperrte Seiten → Zertifikat entfernen**. Gelöscht wird über den Fingerabdruck, nie über den Namen.
 - Chrome und Edge nutzen den Windows-Speicher. **Firefox**: in `about:config` `security.enterprise_roots.enabled` auf `true`.
 
-## So erkennt es das Handy
+### So erkennt es das Handy
 
 Zwei kleine Modelle (OpenCV Model Zoo, Apache-2.0), eingebettet in die exe und mit [tract](https://github.com/sonos/tract)
 (reines Rust) auf der CPU gerechnet, je nach Laptop 3 bis 5 Bilder pro Sekunde:
@@ -73,7 +138,7 @@ Gemessen auf 120 Fotos (State-Farm-Datensatz, nicht im Repo):
 | Handy am Ohr | 5 von 24 |
 | Fehlalarm ohne Handy | 1 von 72 |
 
-### Grenzen, ehrlich
+#### Grenzen, ehrlich
 - **Die Kamera muss das Handy sehen.** Im Schoß oder unter dem Tisch sieht sie nichts. Webcam so ausrichten,
   dass Oberkörper und Hände im Bild sind.
 - Telefonieren (Handy am Ohr) wird schlecht erkannt. Tippen und Scrollen gut.
@@ -81,7 +146,7 @@ Gemessen auf 120 Fotos (State-Farm-Datensatz, nicht im Repo):
 - Feinjustieren in `settings.json`: `phone_score` (niedriger = empfindlicher), `grace_seconds`, `require_hand`.
 - **Die echte Webcam unter Windows ist nicht automatisch testbar.** Teste es einmal mit deinem Handy.
 
-## Wie die Sperre funktioniert, und wo sie leckt
+### Wie die Sperre funktioniert, und wo sie leckt
 
 Die Domains kommen mit Markern in `C:\Windows\System32\drivers\etc\hosts` und zeigen auf `127.0.0.1`.
 Am Ende wird der Block byte-genau entfernt, der Rest der Datei bleibt unangetastet.
@@ -95,12 +160,12 @@ Am Ende wird der Block byte-genau entfernt, der Rest der Datei bleibt unangetast
 - Schon offene Tabs laufen evtl. kurz weiter. Neu laden.
 - Apps (Instagram-App usw.) sperrt das nicht, nur Websites.
 
-## Daten
+### Daten
 
 `%APPDATA%\FocusGuard`: `settings.json`, `stats.json` (Sessions, Handy-Erwischungen, Fehlalarme, Notausstiege),
 `session.json` (nur während des Fokus), `blockpage\`, `selftest.log`, `crash.log` (nur nach einem Absturz).
 
-## Kommandozeile
+### Kommandozeile
 
 ```
 FocusGuard.exe --selftest   Prüft Modelle, Sperre, Sperrseite inkl. TLS, Oberfläche. Ergebnis in selftest.log
@@ -108,7 +173,7 @@ FocusGuard.exe --cleanup    Sperre + https-Zertifikat entfernen, Session lösche
 FocusGuard.exe --version
 ```
 
-## Entwicklung
+### Entwicklung
 
 ```
 cargo test                          # Unit-Tests + Selbsttest, ohne Kamera

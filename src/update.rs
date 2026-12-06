@@ -23,6 +23,9 @@ pub struct Release {
 #[derive(Clone, Debug, PartialEq)]
 pub enum State {
     Idle,
+    Checking,
+    UpToDate,
+    CheckFailed(String),
     Available(Release),
     /// Fortschritt 0..1
     Downloading(f32),
@@ -58,31 +61,48 @@ fn agent() -> ureq::Agent {
         .build()
 }
 
-/// Liest die Release-Antwort von GitHub. Getrennt für Tests.
-pub fn parse_release(json: &str) -> Result<Release> {
-    let v: serde_json::Value = serde_json::from_str(json)?;
-    let version = v["tag_name"].as_str().context("kein tag_name")?.trim_start_matches(['v', 'V']).to_string();
-    let asset = v["assets"]
-        .as_array()
-        .and_then(|a| a.iter().find(|x| x["name"].as_str() == Some(ASSET)))
-        .context("Release ohne FocusGuard.exe")?;
-    Ok(Release {
-        version,
-        url: asset["browser_download_url"].as_str().context("kein Download-Link")?.to_string(),
-        size: asset["size"].as_u64().unwrap_or(0),
-    })
+/// Aus der Weiterleitung von github.com/…/releases/latest die Version holen.
+/// "https://github.com/o/r/releases/tag/v2.3.0" -> Release v2.3.0 mit festem Download-Link.
+pub fn release_from_location(location: &str) -> Result<Release> {
+    let (_, tag) = location.trim_end_matches('/').split_once("/releases/tag/").context("GitHub hat kein Release genannt")?;
+    if tag.is_empty() || tag.contains('/') {
+        bail!("GitHub hat kein Release genannt");
+    }
+    let version = tag.trim_start_matches(['v', 'V']).to_string();
+    if !version.chars().next().is_some_and(|c| c.is_ascii_digit()) {
+        bail!("Versionsnummer unlesbar: {tag}");
+    }
+    Ok(Release { url: format!("https://github.com/{REPO}/releases/download/{tag}/{ASSET}"), version, size: 0 })
 }
 
 /// Neuere Version auf GitHub? None = aktuell.
+/// Über die normale Release-Seite statt der API: die API sperrt nach 60 Anfragen pro Stunde und Netz.
 pub fn check() -> Result<Option<Release>> {
-    let body = agent()
-        .get(&format!("https://api.github.com/repos/{REPO}/releases/latest"))
-        .set("Accept", "application/vnd.github+json")
-        .call()
-        .context("GitHub nicht erreichbar")?
-        .into_string()?;
-    let r = parse_release(&body)?;
-    Ok(is_newer(&r.version, env!("CARGO_PKG_VERSION")).then_some(r))
+    let agent = ureq::AgentBuilder::new()
+        .timeout_connect(Duration::from_secs(10))
+        .timeout_read(Duration::from_secs(20))
+        .redirects(0)
+        .user_agent(concat!("FocusGuard/", env!("CARGO_PKG_VERSION")))
+        .build();
+    let url = format!("https://github.com/{REPO}/releases/latest");
+    let resp = match agent.head(&url).call() {
+        Ok(r) => r,
+        Err(ureq::Error::Status(code, r)) if (300..400).contains(&code) => r,
+        Err(e) => return Err(anyhow::anyhow!("GitHub nicht erreichbar: {e}")),
+    };
+    let loc = resp.header("Location").context("GitHub hat nicht weitergeleitet")?.to_string();
+    let r = release_from_location(&loc)?;
+    Ok(is_newer(&r.version, &current_version()).then_some(r))
+}
+
+/// Laufende Version. Entwickler-Build: mit FOCUSGUARD_FAKE_VERSION überschreibbar (Update testen).
+pub fn current_version() -> String {
+    if cfg!(debug_assertions) {
+        if let Ok(v) = std::env::var("FOCUSGUARD_FAKE_VERSION") {
+            return v;
+        }
+    }
+    env!("CARGO_PKG_VERSION").to_string()
 }
 
 fn old_path(exe: &Path) -> PathBuf {
@@ -116,7 +136,7 @@ pub fn install(rel: &Release, progress: &dyn Fn(f32)) -> Result<PathBuf> {
             progress((data.len() as f64 / total as f64).min(1.0) as f32);
         }
     }
-    swap_in(&exe, &new, &data, rel.size)?;
+    swap_in(&exe, &new, &data, total)?;
     Ok(exe)
 }
 
@@ -142,11 +162,15 @@ pub fn swap_in(exe: &Path, new: &Path, data: &[u8], expected: u64) -> Result<()>
 
 /// Im Hintergrund prüfen; Ergebnis landet in `state`.
 pub fn check_in_background(state: Shared, wake: Arc<dyn Fn() + Send + Sync>) {
+    *state.lock().unwrap_or_else(|p| p.into_inner()) = State::Checking;
     std::thread::spawn(move || {
-        if let Ok(Some(r)) = check() {
-            *state.lock().unwrap_or_else(|p| p.into_inner()) = State::Available(r);
-            wake();
-        }
+        let s = match check() {
+            Ok(Some(r)) => State::Available(r),
+            Ok(None) => State::UpToDate,
+            Err(e) => State::CheckFailed(format!("{e:#}")),
+        };
+        *state.lock().unwrap_or_else(|p| p.into_inner()) = s;
+        wake();
     });
 }
 
@@ -184,13 +208,13 @@ mod tests {
     }
 
     #[test]
-    fn parses_github_release() {
-        let j = r#"{"tag_name":"v2.1.0","assets":[{"name":"other.zip","browser_download_url":"x","size":1},
-            {"name":"FocusGuard.exe","browser_download_url":"https://github.com/a/b/releases/download/v2.1.0/FocusGuard.exe","size":85000000}]}"#;
-        let r = parse_release(j).unwrap();
-        assert_eq!(r.version, "2.1.0");
-        assert!(r.url.ends_with("/FocusGuard.exe") && r.size == 85_000_000);
-        assert!(parse_release(r#"{"tag_name":"v2","assets":[]}"#).is_err());
+    fn reads_version_from_release_redirect() {
+        let r = release_from_location("https://github.com/KimJongUnNK/FocusGuard/releases/tag/v2.4.0").unwrap();
+        assert_eq!(r.version, "2.4.0");
+        assert_eq!(r.url, format!("https://github.com/{REPO}/releases/download/v2.4.0/FocusGuard.exe"));
+        assert!(release_from_location("https://github.com/KimJongUnNK/FocusGuard/releases").is_err());
+        assert!(release_from_location("https://github.com/login").is_err());
+        assert!(release_from_location("https://github.com/x/y/releases/tag/kaputt").is_err());
     }
 
     #[test]

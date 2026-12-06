@@ -43,6 +43,7 @@ pub struct FocusApp {
     https_supported: bool,
     update: crate::update::Shared,
     finished_shown: bool,
+    update_manual: bool,
 }
 
 impl FocusApp {
@@ -74,6 +75,7 @@ impl FocusApp {
             https_supported: cfg!(windows),
             update: Arc::new(std::sync::Mutex::new(crate::update::State::Idle)),
             finished_shown: false,
+            update_manual: false,
         }
     }
 
@@ -693,23 +695,45 @@ impl FocusApp {
             *self.update.lock().unwrap_or_else(|p| p.into_inner()) = State::Idle;
             return;
         }
-        let label = match &state {
-            State::Available(r) => format!("Update auf {}", r.version),
-            State::Downloading(p) => format!("Lädt … {:.0} %", p * 100.0),
-            _ => return,
-        };
         if self.ctl.active() || self.ctl.starting() {
             return;
         }
+        let ver = crate::update::current_version();
         egui::Area::new(Id::unique("fg-update")).anchor(egui::Align2::RIGHT_TOP, egui::vec2(-16.0, 16.0)).show(ctx, |ui| {
-            let busy = matches!(state, State::Downloading(_));
-            if widgets::solid_button(ui, &label, !busy).clicked() && !busy {
-                if let State::Available(r) = state {
-                    let c = ctx.clone();
-                    crate::update::install_in_background(r, self.update.clone(), Arc::new(move || c.request_repaint()));
+            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+            let wake = {
+                let c = ctx.clone();
+                Arc::new(move || c.request_repaint()) as Arc<dyn Fn() + Send + Sync>
+            };
+            match &state {
+                State::Available(r) => {
+                    if widgets::solid_button(ui, &format!("Update auf {}", r.version), true).clicked() {
+                        crate::update::install_in_background(r.clone(), self.update.clone(), wake);
+                    }
+                }
+                State::Downloading(p) => {
+                    widgets::solid_button(ui, &format!("Lädt … {:.0} %", p * 100.0), false);
+                }
+                other => {
+                    let (text, tip) = match other {
+                        State::Checking => (format!("v{ver} · sucht Updates …"), String::new()),
+                        State::UpToDate => (format!("v{ver} · aktuell"), "Klicken: nochmal nach Updates suchen".to_string()),
+                        State::CheckFailed(e) => (format!("v{ver} · Update-Suche fehlgeschlagen"), format!("{e}\nKlicken: nochmal versuchen")),
+                        _ => (format!("v{ver} · nach Updates suchen"), String::new()),
+                    };
+                    let r = widgets::chip(ui, &text, false);
+                    let r = if tip.is_empty() { r } else { r.on_hover_text(tip) };
+                    if r.clicked() && !matches!(other, State::Checking) {
+                        self.update_manual = true;
+                        crate::update::check_in_background(self.update.clone(), wake);
+                    }
                 }
             }
         });
+        if self.update_manual && matches!(state, State::UpToDate) {
+            self.update_manual = false;
+            self.ctl.notices.push(Notice::Info("Alles aktuell".into(), format!("Du hast die neueste Version ({ver}).")));
+        }
     }
 }
 

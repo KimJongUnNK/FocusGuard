@@ -992,7 +992,7 @@ checksum = "8ce81f49ae8a0482e4c55ea62ebbd7e5a686af544c00b9d090bba3ff9be97b3d"
 
 [[package]]
 name = "focus-guard"
-version = "2.3.0"
+version = "2.3.1"
 dependencies = [
  "anyhow",
  "eframe",

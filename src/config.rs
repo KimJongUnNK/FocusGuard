@@ -1,0 +1,253 @@
+//! Einstellungen und Domain-Handling.
+
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+
+use crate::paths::{data_dir, write_atomic};
+
+pub const DEFAULT_BLOCKLIST: &[&str] = &[
+    "youtube.com", "youtu.be", "instagram.com", "tiktok.com", "facebook.com", "x.com", "twitter.com",
+    "reddit.com", "snapchat.com", "twitch.tv",
+];
+
+/// Die Hosts-Datei kennt keine Wildcards, darum gängige Subdomains explizit mitsperren.
+fn subdomains(domain: &str) -> &'static [&'static str] {
+    match domain {
+        "youtube.com" => &["www", "m", "music", "studio", "tv", "kids"],
+        "instagram.com" => &["www", "i", "help"],
+        "tiktok.com" => &["www", "m", "vm", "vt"],
+        "facebook.com" => &["www", "m", "web", "mbasic", "l"],
+        "reddit.com" => &["www", "old", "new", "np", "i"],
+        "x.com" | "twitter.com" => &["www", "mobile"],
+        "snapchat.com" => &["www", "web"],
+        "twitch.tv" => &["www", "m"],
+        _ => &["www", "m"],
+    }
+}
+
+fn valid_label(l: &str) -> bool {
+    let b = l.as_bytes();
+    !b.is_empty()
+        && b.len() <= 63
+        && b.iter().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == b'-')
+        && b[0] != b'-'
+        && b[b.len() - 1] != b'-'
+}
+
+/// "https://www.YouTube.com/watch?v=1" -> "youtube.com". Ungültig -> None.
+pub fn normalize_domain(raw: &str) -> Option<String> {
+    let mut s = raw.trim().to_lowercase();
+    if s.is_empty() || s.starts_with('#') {
+        return None;
+    }
+    if let Some(i) = s.find("://") {
+        s = s[i + 3..].to_string();
+    }
+    if let Some(i) = s.find(['/', '?', '#']) {
+        s.truncate(i);
+    }
+    if let Some(i) = s.rfind('@') {
+        s = s[i + 1..].to_string();
+    }
+    if let Some(i) = s.find(':') {
+        s.truncate(i);
+    }
+    let mut s = s.trim().trim_matches('.').to_string();
+    if let Some(rest) = s.strip_prefix("www.") {
+        s = rest.to_string();
+    }
+    let labels: Vec<&str> = s.split('.').collect();
+    if labels.len() < 2 || !labels.iter().all(|l| valid_label(l)) {
+        return None;
+    }
+    Some(s)
+}
+
+pub fn normalize_blocklist<S: AsRef<str>>(items: &[S]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for raw in items {
+        if let Some(d) = normalize_domain(raw.as_ref()) {
+            if !out.contains(&d) {
+                out.push(d);
+            }
+        }
+    }
+    out
+}
+
+pub fn expand_domain(domain: &str) -> Vec<String> {
+    let mut out = vec![domain.to_string()];
+    for s in subdomains(domain) {
+        let h = format!("{s}.{domain}");
+        if !out.contains(&h) {
+            out.push(h);
+        }
+    }
+    out
+}
+
+pub fn expand_all<S: AsRef<str>>(domains: &[S]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for d in domains {
+        for h in expand_domain(d.as_ref()) {
+            if !out.contains(&h) {
+                out.push(h);
+            }
+        }
+    }
+    out
+}
+
+pub fn settings_path() -> PathBuf {
+    data_dir().join("settings.json")
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Settings {
+    pub blocklist: Vec<String>,
+    pub camera_index: u32,
+    pub last_duration_min: u32,
+    /// Mindest-Konfidenz für "Handy" (0..1)
+    pub phone_score: f32,
+    /// Ab dieser Konfidenz zählt das Handy auch ohne erkannte Hand daneben
+    pub phone_score_alone: f32,
+    /// true = nur Handy in/an der Hand zählt
+    pub require_hand: bool,
+    /// So lange muss das Handy in der Hand sein, bevor Alarm kommt
+    pub grace_seconds: f32,
+    /// So lange muss es weg sein, bevor der Alarm endet
+    pub clear_seconds: f32,
+    /// Analysen pro Sekunde
+    pub fps: f32,
+    pub https_page: bool,
+    pub https_prompted: bool,
+    pub alarm_sound: bool,
+    pub overlay: bool,
+    pub max_false_alarms: u32,
+    pub snooze_seconds: u32,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings {
+            blocklist: DEFAULT_BLOCKLIST.iter().map(|s| s.to_string()).collect(),
+            camera_index: 0,
+            last_duration_min: 45,
+            phone_score: 0.35,
+            phone_score_alone: 0.50,
+            require_hand: true,
+            grace_seconds: 2.0,
+            clear_seconds: 1.5,
+            fps: 4.0,
+            https_page: false,
+            https_prompted: false,
+            alarm_sound: true,
+            overlay: true,
+            max_false_alarms: 3,
+            snooze_seconds: 60,
+        }
+    }
+}
+
+impl Settings {
+    pub fn load_from(path: &Path) -> Settings {
+        let mut s: Settings = std::fs::read(path)
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default();
+        s.sanitize();
+        s
+    }
+
+    pub fn load() -> Settings {
+        Self::load_from(&settings_path())
+    }
+
+    /// Unsinnige Werte aus einer handbearbeiteten settings.json abfangen.
+    pub fn sanitize(&mut self) {
+        let d = Settings::default();
+        self.blocklist = normalize_blocklist(&self.blocklist);
+        if self.blocklist.is_empty() {
+            self.blocklist = d.blocklist.clone();
+        }
+        self.last_duration_min = self.last_duration_min.clamp(1, 480);
+        if !(0.05..=0.99).contains(&self.phone_score) {
+            self.phone_score = d.phone_score;
+        }
+        if !(0.05..=1.0).contains(&self.phone_score_alone) {
+            self.phone_score_alone = d.phone_score_alone;
+        }
+        if !(0.0..=30.0).contains(&self.grace_seconds) {
+            self.grace_seconds = d.grace_seconds;
+        }
+        if !(0.0..=30.0).contains(&self.clear_seconds) {
+            self.clear_seconds = d.clear_seconds;
+        }
+        if !(0.5..=15.0).contains(&self.fps) {
+            self.fps = d.fps;
+        }
+        self.snooze_seconds = self.snooze_seconds.clamp(10, 600);
+    }
+
+    pub fn save_to(&self, path: &Path) -> std::io::Result<()> {
+        let data = serde_json::to_vec_pretty(self).expect("Settings serialisierbar");
+        write_atomic(path, &data)
+    }
+
+    pub fn save(&self) -> std::io::Result<()> {
+        self.save_to(&settings_path())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn normalizes_urls_to_domains() {
+        let cases = [
+            ("https://www.YouTube.com/watch?v=1", Some("youtube.com")),
+            ("instagram.com", Some("instagram.com")),
+            ("  http://m.tiktok.com:443/@x  ", Some("m.tiktok.com")),
+            ("user@reddit.com", Some("reddit.com")),
+            ("reddit.com.", Some("reddit.com")),
+            ("localhost", None),
+            ("", None),
+            ("# kommentar", None),
+            ("bad_domain.com", None),
+            ("-x.com", None),
+            ("http://", None),
+        ];
+        for (raw, exp) in cases {
+            assert_eq!(normalize_domain(raw).as_deref(), exp, "{raw}");
+        }
+    }
+
+    #[test]
+    fn expands_subdomains_without_duplicates() {
+        assert_eq!(expand_domain("example.org"), ["example.org", "www.example.org", "m.example.org"]);
+        assert_eq!(normalize_blocklist(&["YouTube.com", "https://youtube.com/x", "bad"]), ["youtube.com"]);
+        let all = expand_all(&["youtube.com", "youtube.com"]);
+        assert_eq!(all.len(), 7);
+    }
+
+    #[test]
+    fn settings_roundtrip_and_sanitize() {
+        let dir = std::env::temp_dir().join(format!("fg-cfg-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("settings.json");
+        let s = Settings { last_duration_min: 52, blocklist: vec!["https://www.example.com/a".into()], ..Default::default() };
+        s.save_to(&p).unwrap();
+        let l = Settings::load_from(&p);
+        assert_eq!(l.last_duration_min, 52);
+        assert_eq!(l.blocklist, ["example.com"]);
+        std::fs::write(&p, br#"{"last_duration_min": 9999, "fps": -1, "blocklist": ["kaputt"], "neu": 1}"#).unwrap();
+        let l = Settings::load_from(&p);
+        assert_eq!(l.last_duration_min, 480);
+        assert_eq!(l.fps, Settings::default().fps);
+        assert_eq!(l.blocklist, Settings::default().blocklist);
+        std::fs::write(&p, b"kein json").unwrap();
+        assert_eq!(Settings::load_from(&p), Settings::default());
+    }
+}

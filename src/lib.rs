@@ -1,0 +1,19 @@
+//! Focus Guard: Fokus-Modus mit Seitensperre und Handy-Erkennung.
+
+pub mod alarm;
+pub mod blocker;
+pub mod blockpage;
+pub mod camera;
+pub mod certs;
+pub mod config;
+pub mod controller;
+pub mod detector;
+pub mod paths;
+pub mod platform;
+pub mod selftest;
+pub mod session;
+pub mod stats;
+pub mod timefmt;
+pub mod tracker;
+pub mod ui;
+mod testutil;

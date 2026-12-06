@@ -1,0 +1,304 @@
+//! Dialoge: Notausstieg (3 Schritte), gesperrte Seiten, https-Einrichtung, Meldungen.
+
+use eframe::egui::{self, Align, Color32, CornerRadius, Event, Key, Layout, RichText, Stroke, TextEdit, Ui};
+use std::time::Instant;
+
+use super::theme::*;
+use super::widgets::{ghost_button, solid_button};
+
+pub const PHRASE: &str = "ICH BRECHE MEINEN FOKUS AB";
+pub const MIN_REASON: usize = 10;
+pub const COUNTDOWN_S: f32 = 30.0;
+
+pub const HTTPS_CONSENT: &str = "Damit auf https-Seiten (YouTube, Instagram, ...) \"NEIN, NOCH NICHT! WEITER LERNEN!\" \
+erscheint, installiert Focus Guard ein Zertifikat in Windows.\n\n\
+•  Es gilt NUR für die Seiten aus deiner Liste. Für alles andere (Banking, Google, ...) ist es wertlos.\n\
+•  Der Schlüssel der Zertifikatsstelle wird gleich nach dem Ausstellen gelöscht.\n\
+•  Du kannst es unter \"Gesperrte Seiten\" jederzeit wieder entfernen.\n\n\
+Ohne das zeigt der Browser bei YouTube & Co. nur \"Verbindung abgelehnt\". Gesperrt ist es trotzdem.";
+
+pub enum Outcome<T> {
+    Open,
+    Cancel,
+    Done(T),
+}
+
+// ---------- Notausstieg ----------
+
+pub struct Emergency {
+    pub step: u8,
+    pub reason: String,
+    pub phrase: String,
+    countdown_from: Option<Instant>,
+    pub remaining_min: u32,
+}
+
+impl Emergency {
+    pub fn new(remaining_min: u32) -> Self {
+        Emergency { step: 0, reason: String::new(), phrase: String::new(), countdown_from: None, remaining_min }
+    }
+
+    fn left(&self) -> f32 {
+        self.countdown_from.map(|t| (COUNTDOWN_S - t.elapsed().as_secs_f32()).max(0.0)).unwrap_or(COUNTDOWN_S)
+    }
+
+    /// Done(reason) = Fokus beenden.
+    pub fn ui(&mut self, ui: &mut Ui) -> Outcome<String> {
+        ui.set_width(width(ui, 560.0));
+        ui.label(RichText::new(format!("Schritt {} von 3", self.step + 1)).font(bold(14.0)).color(MUTE));
+        super::widgets::rule(ui, 3.0);
+        ui.add_space(6.0);
+        let ok = match self.step {
+            0 => {
+                ui.label(RichText::new("Warum brichst du ab?").font(black(28.0)));
+                ui.label(format!(
+                    "Noch {} Min. Nur echte Notfälle: ein Anruf, den du annehmen musst, oder dass du etwas \
+                     Gesperrtes jetzt wirklich brauchst. Schreib den Grund auf.",
+                    self.remaining_min
+                ));
+                let r = ui.add(
+                    TextEdit::multiline(&mut self.reason)
+                        .hint_text(format!("Mindestens {MIN_REASON} Zeichen"))
+                        .desired_rows(4)
+                        .desired_width(f32::INFINITY)
+                        .margin(egui::Margin::symmetric(12, 10)),
+                );
+                if self.reason.is_empty() && !r.has_focus() {
+                    r.request_focus();
+                }
+                self.reason.trim().chars().count() >= MIN_REASON
+            }
+            1 => {
+                ui.label(RichText::new("Tipp diesen Satz.").font(black(28.0)));
+                ui.label("Einfügen geht nicht. Du musst ihn selbst tippen.");
+                ui.label(RichText::new(PHRASE).font(black(22.0)));
+                // Einfügen (Strg+V, Umschalt+Einfg) gar nicht erst ankommen lassen
+                ui.input_mut(|i| i.events.retain(|e| !matches!(e, Event::Paste(_))));
+                let r = ui.add(
+                    TextEdit::singleline(&mut self.phrase)
+                        .desired_width(f32::INFINITY)
+                        .font(bold(18.0))
+                        .margin(egui::Margin::symmetric(12, 10)),
+                );
+                if self.phrase.is_empty() && !r.has_focus() {
+                    r.request_focus();
+                }
+                self.phrase.trim().to_uppercase() == PHRASE
+            }
+            _ => {
+                ui.label(RichText::new("Letzte Bremse.").font(black(28.0)));
+                let left = self.left();
+                if left > 0.0 {
+                    ui.label(format!(
+                        "Noch {} Sekunden. Überleg kurz, ob das wirklich nötig ist. Danach kannst du beenden.",
+                        left.ceil() as u32
+                    ));
+                    ui.ctx().request_repaint_after(std::time::Duration::from_millis(50));
+                } else {
+                    ui.label("Jetzt kannst du den Fokus beenden. Die Seiten werden sofort freigegeben.");
+                }
+                super::widgets::progress(ui, 1.0 - left / COUNTDOWN_S);
+                left <= 0.0
+            }
+        };
+        ui.add_space(10.0);
+        let mut out = Outcome::Open;
+        ui.horizontal(|ui| {
+            if ghost_button(ui, "Zurück zum Fokus", true).clicked() {
+                out = Outcome::Cancel;
+            }
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let label = if self.step == 2 { "Fokus beenden" } else { "Weiter" };
+                let enter = ok && self.step < 2 && ui.input(|i| i.key_pressed(Key::Enter) && !i.modifiers.shift);
+                if solid_button(ui, label, ok).clicked() || enter {
+                    match self.step {
+                        0 => self.step = 1,
+                        1 => {
+                            self.step = 2;
+                            self.countdown_from = Some(Instant::now());
+                        }
+                        _ => out = Outcome::Done(self.reason.trim().to_string()),
+                    }
+                }
+            });
+        });
+        out
+    }
+}
+
+// ---------- Gesperrte Seiten ----------
+
+pub struct Sites {
+    pub text: String,
+    pub msg: String,
+    pub readonly: bool,
+}
+
+pub enum SitesAction {
+    None,
+    Save(Vec<String>),
+    Cancel,
+    HttpsOn(Vec<String>),
+    HttpsOff,
+    HttpsTest,
+}
+
+impl Sites {
+    pub fn new(list: &[String], readonly: bool) -> Self {
+        Sites {
+            text: list.join("\n"),
+            msg: if readonly { "Während des Fokus gesperrt. Das ist Absicht.".into() } else { String::new() },
+            readonly,
+        }
+    }
+
+    fn domains(&mut self) -> Option<Vec<String>> {
+        let lines: Vec<&str> = self.text.lines().filter(|l| !l.trim().is_empty()).collect();
+        let domains = crate::config::normalize_blocklist(&lines);
+        let bad: Vec<&str> =
+            lines.iter().filter(|l| crate::config::normalize_domain(l).is_none()).map(|l| l.trim()).collect();
+        if domains.is_empty() {
+            self.msg = "Trag mindestens einen gültigen Link ein, z.B. youtube.com.".into();
+            return None;
+        }
+        self.msg = if bad.is_empty() { String::new() } else { format!("Keine Domain, wird ignoriert: {}", bad.join(", ")) };
+        Some(domains)
+    }
+
+    pub fn ui(&mut self, ui: &mut Ui, https: HttpsState) -> SitesAction {
+        ui.set_width(width(ui, 560.0));
+        ui.label(RichText::new("Gesperrte Seiten").font(black(28.0)));
+        super::widgets::rule(ui, 3.0);
+        ui.label(
+            RichText::new(
+                "Ein Link pro Zeile. Ganze Adressen gehen auch, Focus Guard nimmt die Domain. www., m. und gängige \
+                 Subdomains werden mitgesperrt. Gesperrt wird nur im Fokus.",
+            )
+            .color(MUTE),
+        );
+        egui::ScrollArea::vertical().max_height(260.0).show(ui, |ui| {
+            ui.add_enabled(
+                !self.readonly,
+                TextEdit::multiline(&mut self.text)
+                    .hint_text("https://www.youtube.com\ninstagram.com\ntiktok.com")
+                    .desired_rows(9)
+                    .desired_width(f32::INFINITY)
+                    .margin(egui::Margin::symmetric(12, 10)),
+            );
+        });
+        if !self.msg.is_empty() {
+            ui.label(RichText::new(&self.msg).font(bold(14.0)).color(RED));
+        }
+        super::widgets::rule(ui, 2.0);
+        let mut act = SitesAction::None;
+        match https {
+            HttpsState::Unsupported => {
+                ui.label("Sperrseite bei https: nur unter Windows. Bei http erscheint sie immer.");
+            }
+            HttpsState::Busy => {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label("Zertifikat wird bearbeitet ...");
+                });
+            }
+            HttpsState::On => {
+                ui.label("Sperrseite bei https: eingerichtet. Das Zertifikat gilt nur für deine Liste.");
+                ui.horizontal(|ui| {
+                    if ghost_button(ui, "Zertifikat entfernen", !self.readonly).clicked() {
+                        act = SitesAction::HttpsOff;
+                    }
+                    if ghost_button(ui, "Testen", true).clicked() {
+                        act = SitesAction::HttpsTest;
+                    }
+                });
+            }
+            HttpsState::Off => {
+                ui.label(
+                    "Sperrseite bei https: NICHT eingerichtet. Bei YouTube & Co. zeigt der Browser dann nur \
+                     \"Verbindung abgelehnt\" statt der Nachricht. Gesperrt ist es trotzdem.",
+                );
+                if ghost_button(ui, "Für https einrichten", !self.readonly).clicked() {
+                    if let Some(d) = self.domains() {
+                        act = SitesAction::HttpsOn(d);
+                    }
+                }
+            }
+        }
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            let close = if self.readonly { "Schließen" } else { "Abbrechen" };
+            if ghost_button(ui, close, true).clicked() {
+                act = SitesAction::Cancel;
+            }
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if solid_button(ui, "Speichern", !self.readonly).clicked() {
+                    if let Some(d) = self.domains() {
+                        act = SitesAction::Save(d);
+                    }
+                }
+            });
+        });
+        act
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum HttpsState {
+    Unsupported,
+    Busy,
+    On,
+    Off,
+}
+
+// ---------- einfache Meldungen ----------
+
+/// Ja/Nein-Frage. Some(true) = Ja.
+pub fn ask(ui: &mut Ui, title: &str, text: &str, yes: &str, no: &str) -> Option<bool> {
+    ui.set_width(width(ui, 540.0));
+    ui.label(RichText::new(title).font(black(24.0)));
+    super::widgets::rule(ui, 3.0);
+    ui.label(text);
+    ui.add_space(8.0);
+    let mut r = None;
+    ui.horizontal(|ui| {
+        if ghost_button(ui, no, true).clicked() {
+            r = Some(false);
+        }
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if solid_button(ui, yes, true).clicked() {
+                r = Some(true);
+            }
+        });
+    });
+    r
+}
+
+pub fn message(ui: &mut Ui, title: &str, text: &str, error: bool) -> bool {
+    ui.set_width(width(ui, 500.0));
+    ui.label(RichText::new(title).font(black(24.0)).color(if error { RED } else { INK }));
+    super::widgets::rule(ui, 3.0);
+    ui.label(text);
+    ui.add_space(8.0);
+    let mut close = false;
+    ui.horizontal(|ui| {
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            let r = solid_button(ui, "OK", true);
+            close = r.clicked() || ui.input(|i| i.key_pressed(Key::Enter));
+        });
+    });
+    close
+}
+
+/// Dialogbreite: passt sich kleinen Fenstern an, nie breiter als `max`.
+fn width(ui: &Ui, max: f32) -> f32 {
+    (ui.ctx().content_rect().width() - 2.0 * 32.0 - 48.0).clamp(260.0, max)
+}
+
+pub fn modal_frame() -> egui::Frame {
+    egui::Frame::new()
+        .fill(PAPER)
+        .stroke(Stroke::new(1.0, LINE))
+        .corner_radius(CornerRadius::same(22))
+        .inner_margin(egui::Margin::symmetric(32, 28))
+        .shadow(egui::Shadow { offset: [0, 12], blur: 48, spread: 0, color: Color32::from_black_alpha(190) })
+}

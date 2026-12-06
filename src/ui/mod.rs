@@ -1,0 +1,582 @@
+//! Hauptfenster: ein runder Play-Knopf. Darunter die Dauer. Sonst nichts.
+
+pub mod dialogs;
+pub mod draw;
+pub mod theme;
+pub mod widgets;
+
+use std::collections::VecDeque;
+use std::time::{Duration, Instant};
+
+use eframe::egui::{self, pos2, vec2, Align2, Color32, CornerRadius, Id, Key, Rect, RichText, Sense, Stroke, Ui};
+
+use crate::controller::{Controller, Notice};
+use crate::timefmt::*;
+use dialogs::{Emergency, HttpsState, Outcome, Sites, SitesAction};
+use theme::*;
+
+enum Dialog {
+    Message { title: String, text: String, error: bool },
+    HttpsConsent { then_start: Option<u32> },
+    Sites(Sites),
+    Emergency(Emergency),
+}
+
+struct Toast {
+    title: String,
+    text: String,
+    since: Instant,
+}
+
+pub struct FocusApp {
+    ctl: Controller,
+    minutes: u32,
+    time_text: String,
+    time_editing: bool,
+    dialogs: VecDeque<Dialog>,
+    toasts: VecDeque<Toast>,
+    monitors: usize,
+    scroll_acc: f32,
+    swallow_keys: bool,
+    was_violating: bool,
+    https_supported: bool,
+}
+
+impl FocusApp {
+    pub fn new(cc: &eframe::CreationContext<'_>, ctl: Controller, monitors: usize) -> Self {
+        Self::create(&cc.egui_ctx, ctl, monitors)
+    }
+
+    /// Ohne eframe (Selbsttest, Tests): nur ein egui-Kontext.
+    pub fn create(ctx: &egui::Context, mut ctl: Controller, monitors: usize) -> Self {
+        theme::install(ctx);
+        ctl.recover();
+        let minutes = ctl.settings.last_duration_min.clamp(MIN_MINUTES, MAX_MINUTES);
+        FocusApp {
+            ctl,
+            minutes,
+            time_text: fmt_minutes(minutes),
+            time_editing: false,
+            dialogs: VecDeque::new(),
+            toasts: VecDeque::new(),
+            monitors: monitors.max(1),
+            scroll_acc: 0.0,
+            swallow_keys: false,
+            was_violating: false,
+            https_supported: cfg!(windows),
+        }
+    }
+
+    fn set_minutes(&mut self, m: u32) {
+        self.minutes = m.clamp(MIN_MINUTES, MAX_MINUTES);
+        if !self.time_editing {
+            self.time_text = fmt_minutes(self.minutes);
+        }
+    }
+
+    fn play(&mut self) {
+        if self.ctl.active() || self.ctl.starting() || !self.dialogs.is_empty() {
+            return;
+        }
+        // Beim ersten Start einmal die https-Sperrseite anbieten
+        if self.https_supported && !self.ctl.settings.https_page && !self.ctl.settings.https_prompted {
+            self.dialogs.push_back(Dialog::HttpsConsent { then_start: Some(self.minutes) });
+            return;
+        }
+        self.ctl.start_session(self.minutes);
+    }
+
+    fn https_state(&self) -> HttpsState {
+        if !self.https_supported {
+            HttpsState::Unsupported
+        } else if self.ctl.https_busy() {
+            HttpsState::Busy
+        } else if self.ctl.settings.https_page {
+            HttpsState::On
+        } else {
+            HttpsState::Off
+        }
+    }
+
+    // ---------- Play-Knopf ----------
+
+    fn play_button(&mut self, ui: &mut Ui, area: Rect) {
+        let side = (area.width().min(area.height()) - 40.0).max(120.0);
+        let c = area.center();
+        let circle = Rect::from_center_size(c, vec2(side, side));
+        let id = Id::unique("play");
+        let resp = ui.interact(circle, id, Sense::click());
+        let ctx = ui.ctx().clone();
+        let inside = |p: Option<egui::Pos2>| p.is_some_and(|p| p.distance(c) <= side / 2.0);
+        let hover_pos = ctx.pointer_hover_pos();
+        let active = self.ctl.active();
+        let busy = self.ctl.starting();
+        let idle = !active && !busy;
+        let hovering = idle && inside(hover_pos) && self.dialogs.is_empty();
+        let hover_t = ctx.animate_bool_with_time(id.with("h"), hovering, 0.15);
+        let press_t = ctx.animate_bool_with_time(id.with("p"), hovering && resp.is_pointer_button_down_on(), 0.09);
+        let alert_t = ctx.animate_bool_with_time(id.with("a"), self.ctl.violation_secs().is_some(), 0.22);
+        let fade_t = ctx.animate_bool_with_time(id.with("f"), active, 0.25);
+        let thick = (side * 0.07).max(14.0);
+        let p = ui.painter();
+
+        if idle && hovering {
+            ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
+        if resp.clicked() && inside(resp.interact_pointer_pos()) && idle {
+            self.play();
+        }
+        if idle && hovering {
+            // Mausrad: eine Raste = 5 min. Touchpad: alle 40 Punkte ein Schritt.
+            let steps: Vec<(egui::MouseWheelUnit, f32)> = ui.input(|i| {
+                i.events
+                    .iter()
+                    .filter_map(|e| match e {
+                        egui::Event::MouseWheel { unit, delta, .. } => Some((*unit, delta.y)),
+                        _ => None,
+                    })
+                    .collect()
+            });
+            for (unit, dy) in steps {
+                self.scroll_acc += match unit {
+                    egui::MouseWheelUnit::Point => dy / 40.0,
+                    _ => dy,
+                };
+            }
+            while self.scroll_acc.abs() >= 1.0 {
+                let up = self.scroll_acc > 0.0;
+                self.set_minutes(step_minutes(self.minutes, up));
+                self.scroll_acc -= self.scroll_acc.signum();
+            }
+        }
+
+        if active {
+            let col = mix(INK, RED, alert_t);
+            let ring_r = side / 2.0 - thick / 2.0;
+            draw::ring(p, c, ring_r, thick, INK.gamma_multiply(0.18 * fade_t));
+            let total = self.ctl.session.total().max(1.0);
+            let rem = self.ctl.session.remaining();
+            let shown = rem as f32 / total as f32 * fade_t + (1.0 - fade_t); // beim Start weich vom Vollkreis
+            draw::arc(p, c, ring_r, 0.0, shown, thick, col);
+            p.text(c, Align2::CENTER_CENTER, fmt_clock(rem), black((side * 0.19).max(24.0)), col);
+            if let Some(s) = self.ctl.violation_secs() {
+                p.text(
+                    c + vec2(0.0, side * 0.17),
+                    Align2::CENTER_CENTER,
+                    format!("Handy weg! {}:{:02}", s / 60, s % 60),
+                    bold((side * 0.05).max(13.0)),
+                    RED,
+                );
+            }
+            ctx.request_repaint_after(Duration::from_millis(33));
+        } else if busy {
+            let ring_r = side / 2.0 - thick / 2.0;
+            draw::ring(p, c, ring_r, thick, INK.gamma_multiply(0.18));
+            let t = ui.input(|i| i.time) as f32;
+            draw::arc(p, c, ring_r, (t * 1.1).fract(), 0.28, thick, INK);
+            p.text(c, Align2::CENTER_CENTER, "Kamera-Check …", bold((side * 0.065).max(14.0)), MUTE);
+            ctx.request_repaint();
+        } else {
+            let scale = 1.0 - 0.035 * press_t;
+            let s = side * scale;
+            let grow = side * 0.014 * hover_t;
+            let ring_r = s / 2.0 - thick / 2.0 + grow;
+            let white = mix(INK, WHITE, hover_t);
+            p.circle_filled(c, ring_r, PAPER); // innen schwarz
+            draw::ring(p, c, ring_r, thick, white); // dicker weißer Ring
+            draw::play_triangle(p, c, s, white);
+            p.text(c + vec2(0.0, s * 0.26), Align2::CENTER_CENTER, fmt_minutes(self.minutes), bold((s * 0.07).max(14.0)), white);
+        }
+    }
+
+    // ---------- Dauer ----------
+
+    fn duration_bar(&mut self, ui: &mut Ui) {
+        let w = ui.available_width();
+        ui.allocate_ui_with_layout(vec2(w, 56.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+            let field_w = 170.0;
+            let total = 46.0 * 2.0 + field_w + 18.0 * 2.0;
+            ui.add_space(((w - total) / 2.0).max(0.0));
+            ui.spacing_mut().item_spacing.x = 18.0;
+            if widgets::step_button(ui, "−", self.minutes > MIN_MINUTES).on_hover_text("Kürzer (5 min)").clicked() {
+                self.set_minutes(step_minutes(self.minutes, false));
+            }
+            let id = Id::unique("time");
+            let editing = ui.memory(|m| m.has_focus(id));
+            let te = egui::TextEdit::singleline(&mut self.time_text)
+                .id(id)
+                .font(black(24.0))
+                .align(Align2::CENTER_CENTER)
+                .desired_width(field_w)
+                .char_limit(12)
+                .frame(egui::Frame::NONE)
+                .background_color(if editing { FIELD } else { Color32::TRANSPARENT })
+                .margin(egui::Margin::symmetric(10, 6));
+            let r = ui.add(te).on_hover_text("Anklicken und eigene Zeit tippen: 50, 1:15, 2h, 1h30. Enter übernimmt.");
+            // eigener weicher Rahmen um das Feld
+            let hover = ui.ctx().animate_bool_with_time(id.with("h"), r.hovered() || editing, 0.12);
+            let border = if editing { INK } else { mix(Color32::TRANSPARENT, LINE, hover) };
+            ui.painter().rect_stroke(r.rect.expand(2.0), CornerRadius::same(20), Stroke::new(2.0, border), egui::StrokeKind::Inside);
+            if r.gained_focus() {
+                self.time_editing = true;
+                // alles markieren, damit man direkt tippen kann
+                if let Some(mut st) = egui::TextEdit::load_state(ui.ctx(), id) {
+                    let all = egui::text::CCursorRange::two(egui::text::CCursor::new(0), egui::text::CCursor::new(self.time_text.chars().count()));
+                    st.cursor.set_char_range(Some(all));
+                    st.store(ui.ctx(), id);
+                }
+            }
+            if r.lost_focus() {
+                self.time_editing = false;
+                self.swallow_keys = true; // dieses Enter startet nicht den Fokus
+                let esc = ui.input(|i| i.key_pressed(Key::Escape));
+                if !esc {
+                    if let Some(m) = parse_minutes(&self.time_text) {
+                        self.minutes = m;
+                    }
+                }
+                self.time_text = fmt_minutes(self.minutes);
+            }
+            if editing {
+                let valid = parse_minutes(&self.time_text).is_some() || self.time_text.trim().is_empty();
+                if !valid {
+                    ui.painter().rect_stroke(r.rect.expand(2.0), CornerRadius::same(20), Stroke::new(2.0, RED), egui::StrokeKind::Inside);
+                }
+            }
+            if widgets::step_button(ui, "+", self.minutes < MAX_MINUTES).on_hover_text("Länger (5 min)").clicked() {
+                self.set_minutes(step_minutes(self.minutes, true));
+            }
+        });
+        ui.add_space(6.0);
+        let chips_w: f32 = PRESETS.iter().map(|m| ui.painter().layout_no_wrap(fmt_chip(*m), bold(14.0), INK).size().x + 28.0).sum::<f32>()
+            + 8.0 * (PRESETS.len() as f32 - 1.0);
+        ui.horizontal(|ui| {
+            ui.add_space(((w - chips_w) / 2.0).max(0.0));
+            ui.spacing_mut().item_spacing.x = 8.0;
+            for m in PRESETS {
+                if widgets::chip(ui, &fmt_chip(m), m == self.minutes).on_hover_text(format!("{} wählen", fmt_minutes(m))).clicked() {
+                    self.set_minutes(m);
+                }
+            }
+        });
+    }
+
+    // ---------- Meldungen ----------
+
+    fn take_notices(&mut self) {
+        for n in std::mem::take(&mut self.ctl.notices) {
+            match n {
+                Notice::Info(title, text) => {
+                    self.toasts.push_back(Toast { title, text, since: Instant::now() });
+                    while self.toasts.len() > 3 {
+                        self.toasts.pop_front();
+                    }
+                }
+                Notice::Error(title, text) => {
+                    // gleiche Meldung nicht stapeln
+                    let dup = self.dialogs.iter().any(|d| matches!(d, Dialog::Message { title: t, .. } if *t == title));
+                    if !dup {
+                        self.dialogs.push_back(Dialog::Message { title, text, error: true });
+                    }
+                }
+            }
+        }
+    }
+
+    fn toasts_ui(&mut self, ctx: &egui::Context) {
+        self.toasts.retain(|t| t.since.elapsed() < Duration::from_secs(6));
+        if self.toasts.is_empty() {
+            return;
+        }
+        egui::Area::new(Id::unique("toasts"))
+            .anchor(Align2::CENTER_BOTTOM, vec2(0.0, -16.0))
+            .order(egui::Order::Foreground)
+            .interactable(false)
+            .show(ctx, |ui| {
+                for t in &self.toasts {
+                    let age = t.since.elapsed().as_secs_f32();
+                    let a = (age / 0.2).min(1.0).min((6.0 - age) / 0.4).clamp(0.0, 1.0);
+                    egui::Frame::new()
+                        .fill(INK.gamma_multiply(a))
+                        .corner_radius(CornerRadius::same(14))
+                        .inner_margin(egui::Margin::symmetric(16, 10))
+                        .show(ui, |ui| {
+                            ui.set_max_width(420.0);
+                            ui.label(RichText::new(&t.title).font(bold(14.0)).color(PAPER.gamma_multiply(a)));
+                            ui.label(RichText::new(&t.text).font(regular(13.0)).color(PAPER.gamma_multiply(a)));
+                        });
+                    ui.add_space(6.0);
+                }
+            });
+        ctx.request_repaint_after(Duration::from_millis(50));
+    }
+
+    fn dialog_ui(&mut self, ctx: &egui::Context) {
+        let Some(mut d) = self.dialogs.pop_front() else { return };
+        let https = self.https_state();
+        let mut keep = true;
+        let modal = egui::Modal::new(Id::unique("dialog")).frame(dialogs::modal_frame()).backdrop_color(Color32::from_black_alpha(170));
+        // Esc / Klick daneben = Abbrechen. Vorher abfragen: ein Textfeld würde Esc sonst schlucken.
+        let esc = ctx.input(|i| i.key_pressed(Key::Escape));
+        let resp = modal.show(ctx, |ui| match &mut d {
+            Dialog::Message { title, text, error } => {
+                if dialogs::message(ui, title, text, *error) {
+                    keep = false;
+                }
+            }
+            Dialog::HttpsConsent { then_start } => {
+                if let Some(yes) = dialogs::ask(ui, "Sperrseite für https einrichten", dialogs::HTTPS_CONSENT, "Einrichten", "Später") {
+                    keep = false;
+                    if yes {
+                        self.ctl.set_https(true);
+                    } else {
+                        self.ctl.settings.https_prompted = true;
+                        self.ctl.save_settings();
+                    }
+                    if let Some(m) = *then_start {
+                        self.ctl.start_session(m);
+                    }
+                }
+            }
+            Dialog::Sites(s) => {
+                s.readonly = self.ctl.active();
+                match s.ui(ui, https) {
+                    SitesAction::None => {}
+                    SitesAction::Cancel => keep = false,
+                    SitesAction::Save(list) => {
+                        let https_on = self.ctl.settings.https_page && list != self.ctl.settings.blocklist;
+                        self.ctl.set_blocklist(list);
+                        if https_on {
+                            self.ctl.set_https(true); // Zertifikat passt zur neuen Liste
+                        }
+                        keep = false;
+                    }
+                    SitesAction::HttpsOn(list) => {
+                        self.ctl.set_blocklist(list);
+                        self.dialogs.push_back(Dialog::HttpsConsent { then_start: None });
+                        // Seiten-Dialog bleibt dahinter offen
+                    }
+                    SitesAction::HttpsOff => self.ctl.set_https(false),
+                    SitesAction::HttpsTest => self.ctl.test_https(),
+                }
+            }
+            Dialog::Emergency(e) => {
+                if !self.ctl.active() {
+                    keep = false; // Session lief inzwischen ab
+                    return;
+                }
+                match e.ui(ui) {
+                    Outcome::Open => {}
+                    Outcome::Cancel => keep = false,
+                    Outcome::Done(reason) => {
+                        self.ctl.finish("emergency", &reason);
+                        keep = false;
+                    }
+                }
+            }
+        });
+        if keep && (esc || resp.backdrop_response.clicked()) {
+            keep = false;
+            if let Dialog::HttpsConsent { then_start } = d {
+                // wie "Später"
+                self.ctl.settings.https_prompted = true;
+                self.ctl.save_settings();
+                if let Some(m) = then_start {
+                    self.ctl.start_session(m);
+                }
+            }
+        }
+        if keep {
+            // Ein neu gestellter Dialog (z.B. https-Frage aus dem Seiten-Dialog) kommt nach vorn
+            if matches!(self.dialogs.back(), Some(Dialog::HttpsConsent { then_start: None })) {
+                let consent = self.dialogs.pop_back().unwrap();
+                self.dialogs.push_front(d);
+                self.dialogs.push_front(consent);
+            } else {
+                self.dialogs.push_front(d);
+            }
+        }
+    }
+
+    // ---------- Vollbild-Warnung ----------
+
+    fn overlay(&mut self, ctx: &egui::Context) {
+        if !self.ctl.overlay_visible() {
+            return;
+        }
+        let secs = self.ctl.violation_secs().unwrap_or(0);
+        let left = self.ctl.snoozes_left();
+        let snooze = self.ctl.settings.snooze_seconds;
+        let mut snoozed = false;
+        for i in 0..self.monitors {
+            let vb = egui::ViewportBuilder::default()
+                .with_title("Focus Guard: Handy weg")
+                .with_decorations(false)
+                .with_monitor(i)
+                .with_window_level(egui::WindowLevel::AlwaysOnTop)
+                .with_taskbar(false)
+                .with_active(false);
+            ctx.show_viewport_immediate(egui::ViewportId::from_hash_of(("alarm", i)), vb, |ui, _| {
+                let ctx = ui.ctx().clone();
+                egui::CentralPanel::default().frame(egui::Frame::new().fill(RED_FILL).inner_margin(egui::Margin::symmetric(80, 60))).show(ui, |ui| {
+                    let h = ui.available_height().max(300.0);
+                    ui.add_space(h * 0.22);
+                    ui.label(RichText::new("Handy weg.").font(black((h * 0.17).max(64.0))).color(WHITE));
+                    ui.label(
+                        RichText::new(format!("Du bist im Fokus. Seit {}:{:02} am Handy. Leg es weg, dann geht es weiter.", secs / 60, secs % 60))
+                            .font(bold((h * 0.035).max(20.0)))
+                            .color(WHITE),
+                    );
+                    ui.add_space(h * 0.08);
+                    if i == 0 {
+                        let (text, en) = if left > 0 {
+                            (format!("Fehlalarm: {snooze} s Pause ({left} übrig)"), true)
+                        } else {
+                            ("Keine Fehlalarm-Pausen mehr in dieser Session".to_string(), false)
+                        };
+                        let b = egui::Button::new(RichText::new(text).font(bold(16.0)).color(WHITE))
+                            .fill(Color32::TRANSPARENT)
+                            .stroke(Stroke::new(2.0, if en { WHITE } else { Color32::from_rgb(0xFF, 0xB3, 0xB8) }))
+                            .corner_radius(CornerRadius::same(R))
+                            .min_size(vec2(0.0, 48.0));
+                        if ui.add_enabled(en, b).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                            snoozed = true;
+                        }
+                    }
+                });
+                ctx.request_repaint_after(Duration::from_millis(250));
+            });
+        }
+        if snoozed {
+            self.ctl.false_alarm();
+        }
+    }
+}
+
+// Zugriffe für Selbsttest und Tests
+impl FocusApp {
+    pub fn minutes(&self) -> u32 {
+        self.minutes
+    }
+    pub fn set_duration(&mut self, m: u32) {
+        self.set_minutes(m);
+    }
+    pub fn step(&mut self, up: bool) {
+        self.set_minutes(step_minutes(self.minutes, up));
+    }
+    pub fn open_sites(&mut self) {
+        self.dialogs.push_back(Dialog::Sites(Sites::new(&self.ctl.settings.blocklist, self.ctl.active())));
+    }
+    pub fn open_emergency(&mut self) {
+        self.dialogs.push_back(Dialog::Emergency(Emergency::new(10)));
+    }
+    pub fn close_dialogs(&mut self) {
+        self.dialogs.clear();
+    }
+    pub fn start(&mut self) {
+        self.play();
+    }
+    pub fn controller(&mut self) -> &mut Controller {
+        &mut self.ctl
+    }
+}
+
+impl eframe::App for FocusApp {
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.tick(ctx);
+    }
+
+    fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+        self.draw(ui);
+    }
+
+    fn clear_color(&self, _v: &egui::Visuals) -> [f32; 4] {
+        PAPER.to_normalized_gamma_f32()
+    }
+}
+
+impl FocusApp {
+    /// Logik ohne Zeichnen (läuft auch bei minimiertem Fenster).
+    pub fn tick(&mut self, ctx: &egui::Context) {
+        self.ctl.poll();
+        self.take_notices();
+        let violating = self.ctl.violation_secs().is_some();
+        if violating && !self.was_violating {
+            // Fenster hochholen, damit die Warnung auch bei minimiertem Fenster erscheint
+            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+        }
+        self.was_violating = violating;
+        if self.ctl.active() || self.ctl.starting() {
+            // auch minimiert weiterzeichnen: Warnfenster, Timer-Ende
+            ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaintWhileHidden);
+            ctx.request_repaint_after(Duration::from_millis(250));
+        }
+        // Schließen während des Fokus: nur minimieren
+        if ctx.input(|i| i.viewport().close_requested()) {
+            if self.ctl.active() || self.ctl.starting() {
+                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+                ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
+                self.ctl.notices.push(Notice::Info(
+                    "Fokus läuft weiter".into(),
+                    "Focus Guard bleibt in der Taskleiste. Beenden geht erst nach Ablauf.".into(),
+                ));
+            } else {
+                self.ctl.shutdown();
+            }
+        }
+    }
+
+    /// Ein Frame Oberfläche.
+    pub fn draw(&mut self, ui: &mut Ui) {
+        let ctx = ui.ctx().clone();
+        egui::CentralPanel::default().frame(egui::Frame::new().fill(PAPER).inner_margin(egui::Margin::same(24))).show(ui, |ui| {
+            let full = ui.available_rect_before_wrap();
+            // fester unterer Bereich: der Ring springt beim Wechsel Leerlauf <-> Fokus nicht
+            let dock_h = 172.0;
+            let ring_area = Rect::from_min_max(full.min, pos2(full.max.x, full.max.y - dock_h));
+            let dock = Rect::from_min_max(pos2(full.min.x, full.max.y - dock_h + 8.0), full.max);
+            self.play_button(ui, ring_area);
+            let mut dock_ui = ui.new_child(egui::UiBuilder::new().max_rect(dock).layout(egui::Layout::top_down(egui::Align::Center)));
+            if self.ctl.active() {
+                if widgets::link(&mut dock_ui, "Notausstieg", true).clicked() && self.dialogs.is_empty() {
+                    let mins = (self.ctl.session.remaining() / 60.0).ceil() as u32;
+                    self.dialogs.push_back(Dialog::Emergency(Emergency::new(mins.max(1))));
+                }
+            } else if !self.ctl.starting() {
+                self.duration_bar(&mut dock_ui);
+                dock_ui.add_space(4.0);
+                let n = self.ctl.settings.blocklist.len();
+                if widgets::link(&mut dock_ui, &format!("Gesperrte Seiten ({n})"), false).clicked() && self.dialogs.is_empty() {
+                    self.dialogs.push_back(Dialog::Sites(Sites::new(&self.ctl.settings.blocklist, false)));
+                }
+            }
+            // Tastatur: Enter/Leertaste startet, Pfeile ändern die Dauer (nicht beim Tippen)
+            let typing = ctx.memory(|m| m.focused().is_some()) || std::mem::take(&mut self.swallow_keys);
+            if !typing && self.dialogs.is_empty() && !self.ctl.active() && !self.ctl.starting() {
+                let (enter, up, down) = ui.input(|i| {
+                    (
+                        i.key_pressed(Key::Enter) || i.key_pressed(Key::Space),
+                        i.key_pressed(Key::ArrowUp) || i.key_pressed(Key::ArrowRight) || i.key_pressed(Key::Plus),
+                        i.key_pressed(Key::ArrowDown) || i.key_pressed(Key::ArrowLeft) || i.key_pressed(Key::Minus),
+                    )
+                });
+                if enter {
+                    self.play();
+                } else if up {
+                    self.set_minutes(step_minutes(self.minutes, true));
+                } else if down {
+                    self.set_minutes(step_minutes(self.minutes, false));
+                }
+            }
+        });
+        self.dialog_ui(&ctx);
+        self.toasts_ui(&ctx);
+        self.overlay(&ctx);
+    }
+}
+
+impl Drop for FocusApp {
+    fn drop(&mut self) {
+        self.ctl.shutdown();
+    }
+}

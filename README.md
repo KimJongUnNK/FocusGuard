@@ -1,0 +1,2 @@
+# FocusGuard
+Local distraction blocker

@@ -82,6 +82,15 @@ fn run_app() -> i32 {
         }
     };
     let mut lock = fd_lock::RwLock::new(lock_file);
+    // Nach einem Update startet die neue exe, während die alte noch schließt: kurz auf die Sperre warten
+    if std::env::args().any(|a| a == "--updated") {
+        for _ in 0..100 {
+            if lock.try_write().is_ok() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(150));
+        }
+    }
     let _guard = match lock.try_write() {
         Ok(g) => g,
         Err(_) => {

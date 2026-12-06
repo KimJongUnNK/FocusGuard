@@ -1,6 +1,6 @@
 [package]
 name = "focus-guard"
-version = "2.0.0"
+version = "2.1.0"
 edition = "2021"
 description = "Fokus-Modus: sperrt Seiten, erkennt das Handy in der Hand per Webcam."
 license = "MIT"
@@ -24,6 +24,7 @@ rustls-native-certs = "0.8"
 sha1 = "0.10"
 fd-lock = "4"
 time = "0.3"
+ureq = { version = "2", default-features = false, features = ["tls", "native-certs"] }
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.101", features = [

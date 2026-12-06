@@ -6,6 +6,7 @@ pub mod theme;
 pub mod widgets;
 
 use std::collections::VecDeque;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use eframe::egui::{self, pos2, vec2, Align2, Color32, CornerRadius, Id, Key, Rect, RichText, Sense, Stroke, Ui};
@@ -40,11 +41,17 @@ pub struct FocusApp {
     swallow_keys: bool,
     was_violating: bool,
     https_supported: bool,
+    update: crate::update::Shared,
 }
 
 impl FocusApp {
     pub fn new(cc: &eframe::CreationContext<'_>, ctl: Controller, monitors: usize) -> Self {
-        Self::create(&cc.egui_ctx, ctl, monitors)
+        let app = Self::create(&cc.egui_ctx, ctl, monitors);
+        // Nur in der echten App: nach Updates schauen (Selbsttest und Tests bleiben offline)
+        crate::update::cleanup_old();
+        let ctx = cc.egui_ctx.clone();
+        crate::update::check_in_background(app.update.clone(), Arc::new(move || ctx.request_repaint()));
+        app
     }
 
     /// Ohne eframe (Selbsttest, Tests): nur ein egui-Kontext.
@@ -64,6 +71,7 @@ impl FocusApp {
             swallow_keys: false,
             was_violating: false,
             https_supported: cfg!(windows),
+            update: Arc::new(std::sync::Mutex::new(crate::update::State::Idle)),
         }
     }
 
@@ -569,9 +577,49 @@ impl FocusApp {
                 }
             }
         });
+        self.update_ui(&ctx);
         self.dialog_ui(&ctx);
         self.toasts_ui(&ctx);
         self.overlay(&ctx);
+    }
+
+    /// Update-Knopf oben rechts, nur außerhalb des Fokus.
+    fn update_ui(&mut self, ctx: &egui::Context) {
+        use crate::update::State;
+        let state = self.update.lock().unwrap_or_else(|p| p.into_inner()).clone();
+        if let State::Ready(exe) = &state {
+            // Neue Version starten, diese beenden. --updated: wartet, bis diese Instanz ihre Sperre freigibt
+            match std::process::Command::new(exe).arg("--updated").spawn() {
+                Ok(_) => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+                Err(e) => {
+                    self.ctl.notices.push(Notice::Error("Update".into(), format!("Neustart fehlgeschlagen: {e}. Bitte Focus Guard neu öffnen.")));
+                }
+            }
+            *self.update.lock().unwrap_or_else(|p| p.into_inner()) = State::Idle;
+            return;
+        }
+        if let State::Failed(e) = &state {
+            self.ctl.notices.push(Notice::Error("Update fehlgeschlagen".into(), e.clone()));
+            *self.update.lock().unwrap_or_else(|p| p.into_inner()) = State::Idle;
+            return;
+        }
+        let label = match &state {
+            State::Available(r) => format!("Update auf {}", r.version),
+            State::Downloading(p) => format!("Lädt … {:.0} %", p * 100.0),
+            _ => return,
+        };
+        if self.ctl.active() || self.ctl.starting() {
+            return;
+        }
+        egui::Area::new(Id::unique("fg-update")).anchor(egui::Align2::RIGHT_TOP, egui::vec2(-16.0, 16.0)).show(ctx, |ui| {
+            let busy = matches!(state, State::Downloading(_));
+            if widgets::solid_button(ui, &label, !busy).clicked() && !busy {
+                if let State::Available(r) = state {
+                    let c = ctx.clone();
+                    crate::update::install_in_background(r, self.update.clone(), Arc::new(move || c.request_repaint()));
+                }
+            }
+        });
     }
 }
 

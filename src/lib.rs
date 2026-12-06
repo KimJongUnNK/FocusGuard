@@ -16,4 +16,5 @@ pub mod stats;
 pub mod timefmt;
 pub mod tracker;
 pub mod ui;
+pub mod update;
 mod testutil;

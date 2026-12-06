@@ -21,14 +21,37 @@ const PAGE: &str = r#"<!doctype html>
 <style>
   html,body{margin:0;height:100%;background:#0D0D0D;color:#EDEBE6;
     font-family:"Helvetica Neue","Segoe UI",Arial,sans-serif;}
-  main{min-height:100%;box-sizing:border-box;padding:6vw;display:flex;flex-direction:column;justify-content:center}
-  h1{margin:0;font-weight:900;font-size:clamp(40px,11vw,190px);line-height:1.04;letter-spacing:-.02em;text-transform:uppercase}
+  main{min-height:100%;box-sizing:border-box;padding:6vmin 7vw;display:flex;flex-direction:column;justify-content:center}
+  h1{margin:0;font-weight:900;font-size:clamp(28px,min(11vw,15.5vh),190px);line-height:1.04;letter-spacing:-.02em;text-transform:uppercase}
   h1 span{display:block;color:#FF2D3A}
-  p{margin:5vh 0 0;font-size:clamp(15px,1.6vw,22px);color:#9A9892;font-weight:600}
+  p{margin:4vh 0 0;font-size:clamp(14px,min(1.6vw,2.6vh),22px);color:#9A9892;font-weight:600}
 </style></head><body><main>
 <h1>Nein, noch nicht!<span>Weiter lernen!</span></h1>
-<p>{note}</p>
-</main></body></html>
+<p id="fg-note">{note}</p>
+</main>
+<script>
+// Ohne Neuladen aktuell bleiben: Restzeit nachführen und, sobald der Fokus vorbei ist,
+// von selbst die echte Seite laden (erst wenn sie wirklich erreichbar ist, nicht vorher).
+(function () {
+  var note = document.getElementById("fg-note");
+  function later() { setTimeout(tick, 2000); }
+  function probe() {
+    fetch(location.origin + "/favicon.ico?fg=" + Date.now(), { mode: "no-cors", cache: "no-store" })
+      .then(function () { location.reload(); }, later);
+  }
+  function tick() {
+    fetch("/__focusguard/status?t=" + Date.now(), { cache: "no-store" })
+      .then(function (r) { return r.json(); }, function () { return null; })
+      .then(function (j) {
+        if (j === null) { probe(); return; }
+        if (j.remaining > 0) note.textContent = "Focus Guard. Noch " + Math.ceil(j.remaining / 60) + " Min.";
+        later();
+      }, function () { location.reload(); });
+  }
+  later();
+})();
+</script>
+</body></html>
 "#;
 
 pub fn render_page(remaining_s: f64) -> String {
@@ -41,10 +64,17 @@ pub fn render_page(remaining_s: f64) -> String {
     PAGE.replace("{note}", &note)
 }
 
-fn response(remaining: f64, head_only: bool) -> Vec<u8> {
-    let body = render_page(remaining);
+/// Pfad, unter dem die Sperrseite die Restzeit abfragt.
+pub const STATUS_PATH: &str = "/__focusguard/status";
+
+fn response(remaining: f64, head_only: bool, status: bool) -> Vec<u8> {
+    let (body, ctype) = if status {
+        (format!("{{\"remaining\":{}}}", remaining.max(0.0).round() as u64), "application/json")
+    } else {
+        (render_page(remaining), "text/html; charset=utf-8")
+    };
     let mut r = format!(
-        "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\n\
+        "HTTP/1.1 200 OK\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\n\
          Cache-Control: no-store, max-age=0\r\nConnection: close\r\nServer: FocusGuard\r\n\r\n",
         body.len()
     )
@@ -65,7 +95,11 @@ fn serve<S: Read + Write>(s: &mut S, remaining: f64) {
             Ok(n) => buf.extend_from_slice(&chunk[..n]),
         }
     }
-    let _ = s.write_all(&response(remaining, buf.starts_with(b"HEAD ")));
+    // Anfragezeile: "GET /pfad?query HTTP/1.1"
+    let path = buf.split(|&b| b == b' ').nth(1).unwrap_or(b"/");
+    let path = path.split(|&b| b == b'?').next().unwrap_or(b"/");
+    let status = path == STATUS_PATH.as_bytes();
+    let _ = s.write_all(&response(remaining, buf.starts_with(b"HEAD "), status));
     let _ = s.flush();
 }
 
@@ -221,6 +255,17 @@ mod tests {
         assert!(render_page(61.0).contains("Noch 2 Min."));
         assert!(render_page(0.0).contains("Focus Guard.</p>"));
         assert!(render_page(5.0).to_uppercase().contains("WEITER LERNEN"));
+    }
+
+    #[test]
+    fn status_endpoint_reports_remaining_seconds_for_live_page() {
+        let mut srv = BlockPageServer::start(Arc::new(|| 754.4), None, 0, 0);
+        let port = srv.http_port.unwrap();
+        let r = get(port, &format!("GET {STATUS_PATH}?t=123 HTTP/1.1\r\nHost: youtube.com\r\n\r\n"));
+        assert!(r.contains("application/json") && r.contains("no-store") && r.ends_with("{\"remaining\":754}"), "{r}");
+        let page = get(port, "GET / HTTP/1.1\r\nHost: youtube.com\r\n\r\n");
+        assert!(page.contains(STATUS_PATH) && page.contains("location.reload()"));
+        srv.stop();
     }
 
     #[test]

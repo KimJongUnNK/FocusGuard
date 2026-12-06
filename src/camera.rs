@@ -9,7 +9,8 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use crate::config::Settings;
-use crate::detector::{Detector, Rgb, Rule};
+use crate::detector::{decide, Detector, Rgb, Rule};
+use crate::learn::{signature, Memory, Signature};
 use crate::tracker::{Event, Tracker};
 
 pub trait FrameSource: Send {
@@ -52,6 +53,8 @@ const NO_PICTURE: &str = "Die Kamera liefert kein Bild. Ist sie abgedeckt oder i
 
 struct Shared {
     stop: AtomicBool,
+    /// "Fehlalarm" gedrückt: die letzten Treffer als harmlos merken
+    learn: AtomicBool,
     snooze_until: Mutex<Option<Instant>>,
     reset: AtomicBool,
 }
@@ -63,7 +66,8 @@ pub struct CameraWorker {
 
 impl CameraWorker {
     pub fn start(settings: &Settings, opener: Opener, tx: Sender<CamEvent>, wake: Wake) -> Self {
-        let shared = Arc::new(Shared { stop: AtomicBool::new(false), snooze_until: Mutex::new(None), reset: AtomicBool::new(false) });
+        let shared = Arc::new(Shared { stop: AtomicBool::new(false),
+            learn: AtomicBool::new(false), snooze_until: Mutex::new(None), reset: AtomicBool::new(false) });
         let s = settings.clone();
         let sh = shared.clone();
         let handle = std::thread::Builder::new()
@@ -80,6 +84,11 @@ impl CameraWorker {
     }
 
     /// Fehlalarm: Erkennung pausiert, laufender Kandidat wird verworfen.
+    /// Die letzten Treffer als Fehlalarm lernen (z.B. Hand mit Stift auf Papier).
+    pub fn learn_false_alarm(&self) {
+        self.shared.learn.store(true, Ordering::SeqCst);
+    }
+
     pub fn snooze(&self, seconds: f64) {
         *self.shared.snooze_until.lock().unwrap() = Some(Instant::now() + Duration::from_secs_f64(seconds));
         self.shared.reset.store(true, Ordering::SeqCst);
@@ -136,6 +145,9 @@ fn run(s: &Settings, opener: &Opener, sh: &Shared, send: &dyn Fn(CamEvent)) {
     let mut trouble = false;
     let mut empty = 0u32;
     let mut detect_err = 0u32;
+    let mut memory = s.learned_path.clone().map(Memory::load_from).unwrap_or_else(Memory::load);
+    // Merkmale der letzten positiven Bilder (für "Fehlalarm" lernen)
+    let mut recent: std::collections::VecDeque<Vec<Signature>> = std::collections::VecDeque::new();
 
     while !sh.stop.load(Ordering::SeqCst) {
         let start = clock();
@@ -190,7 +202,21 @@ fn run(s: &Settings, opener: &Opener, sh: &Shared, send: &dyn Fn(CamEvent)) {
         let positive = match det.process(&frame) {
             Ok(f) => {
                 detect_err = 0;
-                f.in_hand
+                let rule = det.rule;
+                let sure: Vec<_> = f.phones.iter().filter(|p| p.score >= rule.phone_score).map(|p| (*p, signature(&frame, p))).collect();
+                if f.in_hand {
+                    recent.push_back(sure.iter().map(|(_, s)| s.clone()).collect());
+                    if recent.len() > 6 {
+                        recent.pop_front();
+                    }
+                }
+                if memory.items.is_empty() || !f.in_hand {
+                    f.in_hand
+                } else {
+                    // gelernte Fehlalarme herausnehmen, Rest neu bewerten
+                    let kept: Vec<_> = f.phones.iter().copied().filter(|p| !sure.iter().any(|(d, s)| d == p && memory.known(s))).collect();
+                    decide(&kept, &f.palms, &rule)
+                }
             }
             Err(e) => {
                 detect_err += 1;
@@ -203,6 +229,12 @@ fn run(s: &Settings, opener: &Opener, sh: &Shared, send: &dyn Fn(CamEvent)) {
         let now = clock();
         if sh.reset.swap(false, Ordering::SeqCst) {
             tracker.reset();
+        }
+        if sh.learn.swap(false, Ordering::SeqCst) {
+            let sigs: Vec<Signature> = recent.drain(..).flatten().collect();
+            if !sigs.is_empty() {
+                let _ = memory.add(sigs);
+            }
         }
         let snoozed = sh.snooze_until.lock().unwrap().is_some_and(|t| Instant::now() < t);
         if !snoozed {
@@ -487,5 +519,32 @@ mod tests {
             other => panic!("{other:?}"),
         }
         w.stop(Duration::from_secs(3));
+    }
+
+    #[test]
+    fn false_alarm_is_learned_and_stays_quiet() {
+        // Läuft nur mit lokalem Testfoto (FG_PHOTO). Das Foto zählt erst als Handy, nach "Fehlalarm" nicht mehr.
+        let Some(phone) = photo() else { return };
+        let dir = crate::testutil::TempDir::new();
+        let learned = dir.path().join("learned.json");
+        let frames = Arc::new(Mutex::new(std::collections::VecDeque::from(vec![Some(true); 400])));
+        let (p, e) = (phone.clone(), phone.clone());
+        let f2 = frames.clone();
+        let opener: Opener = Arc::new(move |_| Ok(Box::new(Fake { frames: f2.clone(), phone: p.clone(), empty: e.clone() }) as Box<dyn FrameSource>));
+        let (tx, rx) = mpsc::channel();
+        let s = Settings { fps: 10.0, grace_seconds: 1.0, clear_seconds: 1.0, learned_path: Some(learned.clone()), ..Settings::default() };
+        let mut w = CameraWorker::start(&s, opener.clone(), tx, Arc::new(|| {}));
+        assert_eq!(rx.recv_timeout(Duration::from_secs(60)).unwrap(), CamEvent::ViolationStart);
+        w.learn_false_alarm();
+        w.snooze(0.5);
+        // gleiche Szene geht weiter: kein neuer Alarm
+        assert!(rx.recv_timeout(Duration::from_secs(8)).is_err(), "gelernter Fehlalarm darf nicht wieder alarmieren");
+        w.stop(Duration::from_secs(3));
+        assert!(learned.exists());
+        // auch nach Neustart (neuer Worker liest learned.json)
+        let (tx2, rx2) = mpsc::channel();
+        let mut w2 = CameraWorker::start(&s, opener, tx2, Arc::new(|| {}));
+        assert!(rx2.recv_timeout(Duration::from_secs(8)).is_err());
+        w2.stop(Duration::from_secs(3));
     }
 }

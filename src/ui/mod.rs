@@ -42,6 +42,7 @@ pub struct FocusApp {
     was_violating: bool,
     https_supported: bool,
     update: crate::update::Shared,
+    finished_shown: bool,
 }
 
 impl FocusApp {
@@ -72,6 +73,7 @@ impl FocusApp {
             was_violating: false,
             https_supported: cfg!(windows),
             update: Arc::new(std::sync::Mutex::new(crate::update::State::Idle)),
+            finished_shown: false,
         }
     }
 
@@ -367,6 +369,10 @@ impl FocusApp {
                     }
                     SitesAction::HttpsOff => self.ctl.set_https(false),
                     SitesAction::HttpsTest => self.ctl.test_https(),
+                    SitesAction::Forget => match crate::learn::forget() {
+                        Ok(()) => self.ctl.notices.push(Notice::Info("Vergessen".into(), "Gelernte Fehlalarme sind gelöscht.".into())),
+                        Err(e) => self.ctl.notices.push(Notice::Error("Nicht gelöscht".into(), e.to_string())),
+                    },
                 }
             }
             Dialog::Emergency(e) => {
@@ -439,7 +445,7 @@ impl FocusApp {
                     ui.add_space(h * 0.08);
                     if i == 0 {
                         let (text, en) = if left > 0 {
-                            (format!("Fehlalarm: {snooze} s Pause ({left} übrig)"), true)
+                            (format!("Fehlalarm: merken + {snooze} s Pause ({left} übrig)"), true)
                         } else {
                             ("Keine Fehlalarm-Pausen mehr in dieser Session".to_string(), false)
                         };
@@ -515,6 +521,12 @@ impl FocusApp {
             ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
         }
         self.was_violating = violating;
+        if self.ctl.finished.is_some() && !self.finished_shown {
+            // Fokus vorbei: Fenster hochholen, damit die Fertig-Meldung sicher erscheint
+            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+            ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaintWhileHidden);
+            ctx.request_repaint();
+        }
         if self.ctl.active() || self.ctl.starting() {
             // auch minimiert weiterzeichnen: Warnfenster, Timer-Ende
             ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaintWhileHidden);
@@ -581,6 +593,7 @@ impl FocusApp {
         });
         self.update_ui(&ctx);
         self.app_blocked_ui(&ctx);
+        self.finished_ui(&ctx);
         self.dialog_ui(&ctx);
         self.toasts_ui(&ctx);
         self.overlay(&ctx);
@@ -622,6 +635,41 @@ impl FocusApp {
         });
         if close {
             self.ctl.app_blocked = None;
+        }
+    }
+
+    /// Fokus vorbei: eigenes Fenster im Vordergrund, bleibt bis zum Klick. Taskleiste blinkt.
+    fn finished_ui(&mut self, ctx: &egui::Context) {
+        let Some((title, text)) = self.ctl.finished.clone() else { return };
+        if !self.finished_shown {
+            self.finished_shown = true;
+            ctx.send_viewport_cmd(egui::ViewportCommand::RequestUserAttention(egui::UserAttentionType::Informational));
+        }
+        let size = vec2(680.0, 360.0);
+        let mut vb = egui::ViewportBuilder::default()
+            .with_title("Focus Guard: Fertig")
+            .with_decorations(false)
+            .with_inner_size(size)
+            .with_resizable(false)
+            .with_window_level(egui::WindowLevel::AlwaysOnTop);
+        if let Some(m) = ctx.input(|i| i.viewport().monitor_size) {
+            vb = vb.with_position(pos2(((m.x - size.x) / 2.0).max(0.0), ((m.y - size.y) / 2.0).max(0.0)));
+        }
+        let mut close = false;
+        ctx.show_viewport_immediate(egui::ViewportId::from_hash_of("finished"), vb, |ui, _| {
+            egui::CentralPanel::default().frame(egui::Frame::new().fill(PAPER).inner_margin(egui::Margin::symmetric(48, 40))).show(ui, |ui| {
+                ui.label(RichText::new(&title).font(black(96.0)).color(INK));
+                ui.add_space(6.0);
+                ui.label(RichText::new(&text).font(bold(19.0)).color(MUTE));
+                ui.add_space(24.0);
+                if widgets::solid_button(ui, "Nice", true).clicked() || ui.input(|i| i.key_pressed(Key::Enter) || i.key_pressed(Key::Escape)) {
+                    close = true;
+                }
+            });
+        });
+        if close {
+            self.ctl.finished = None;
+            self.finished_shown = false;
         }
     }
 

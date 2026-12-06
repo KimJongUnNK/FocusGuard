@@ -2,6 +2,25 @@
 
 use std::sync::OnceLock;
 
+/// Fertig-Ton: zwei weiche, aufsteigende Töne (C6, G6), ~0,7 s, leiser als der Alarm.
+pub fn chime_wav() -> &'static [u8] {
+    static WAV: OnceLock<Vec<u8>> = OnceLock::new();
+    WAV.get_or_init(|| {
+        let rate = 22050u32;
+        let n = rate as usize * 7 / 10;
+        let mut pcm = Vec::with_capacity(n * 2);
+        for i in 0..n {
+            let t = i as f64 / rate as f64;
+            let (f, t0) = if t < 0.25 { (1046.5, 0.0) } else { (1568.0, 0.25) };
+            let local = t - t0;
+            let env = (local * 200.0).min(1.0) * (-local * 6.0).exp();
+            let v = 0.30 * env * (2.0 * std::f64::consts::PI * f * t).sin();
+            pcm.extend_from_slice(&((v * 32767.0) as i16).to_le_bytes());
+        }
+        wav(rate, &pcm)
+    })
+}
+
 /// Komplette WAV-Datei (PCM 16 bit mono, 22050 Hz).
 pub fn siren_wav() -> &'static [u8] {
     static WAV: OnceLock<Vec<u8>> = OnceLock::new();
@@ -16,22 +35,26 @@ pub fn siren_wav() -> &'static [u8] {
             let v = 0.55 * env * (2.0 * std::f64::consts::PI * f * i as f64 / rate as f64).sin();
             pcm.extend_from_slice(&((v * 32767.0) as i16).to_le_bytes());
         }
-        let mut w = Vec::with_capacity(44 + pcm.len());
-        w.extend_from_slice(b"RIFF");
-        w.extend_from_slice(&(36 + pcm.len() as u32).to_le_bytes());
-        w.extend_from_slice(b"WAVEfmt ");
-        w.extend_from_slice(&16u32.to_le_bytes());
-        w.extend_from_slice(&1u16.to_le_bytes()); // PCM
-        w.extend_from_slice(&1u16.to_le_bytes()); // mono
-        w.extend_from_slice(&rate.to_le_bytes());
-        w.extend_from_slice(&(rate * 2).to_le_bytes());
-        w.extend_from_slice(&2u16.to_le_bytes());
-        w.extend_from_slice(&16u16.to_le_bytes());
-        w.extend_from_slice(b"data");
-        w.extend_from_slice(&(pcm.len() as u32).to_le_bytes());
-        w.extend_from_slice(&pcm);
-        w
+        wav(rate, &pcm)
     })
+}
+
+fn wav(rate: u32, pcm: &[u8]) -> Vec<u8> {
+    let mut w = Vec::with_capacity(44 + pcm.len());
+    w.extend_from_slice(b"RIFF");
+    w.extend_from_slice(&(36 + pcm.len() as u32).to_le_bytes());
+    w.extend_from_slice(b"WAVEfmt ");
+    w.extend_from_slice(&16u32.to_le_bytes());
+    w.extend_from_slice(&1u16.to_le_bytes()); // PCM
+    w.extend_from_slice(&1u16.to_le_bytes()); // mono
+    w.extend_from_slice(&rate.to_le_bytes());
+    w.extend_from_slice(&(rate * 2).to_le_bytes());
+    w.extend_from_slice(&2u16.to_le_bytes());
+    w.extend_from_slice(&16u16.to_le_bytes());
+    w.extend_from_slice(b"data");
+    w.extend_from_slice(&(pcm.len() as u32).to_le_bytes());
+    w.extend_from_slice(pcm);
+    w
 }
 
 #[derive(Default)]
@@ -51,6 +74,17 @@ impl Alarm {
             use windows::Win32::Media::Audio::{PlaySoundW, SND_ASYNC, SND_LOOP, SND_MEMORY, SND_NODEFAULT};
             // SND_MEMORY: Zeiger auf die WAV-Daten statt Dateiname. Die Daten leben bis Programmende (static).
             let _ = PlaySoundW(PCWSTR(siren_wav().as_ptr() as *const u16), None, SND_MEMORY | SND_ASYNC | SND_LOOP | SND_NODEFAULT);
+        }
+    }
+
+    /// Einmaliger Fertig-Ton (nicht in Schleife). Folgt der Windows-Lautstärke, stumm = still.
+    pub fn chime(&mut self) {
+        self.stop();
+        #[cfg(windows)]
+        unsafe {
+            use windows::core::PCWSTR;
+            use windows::Win32::Media::Audio::{PlaySoundW, SND_ASYNC, SND_MEMORY, SND_NODEFAULT};
+            let _ = PlaySoundW(PCWSTR(chime_wav().as_ptr() as *const u16), None, SND_MEMORY | SND_ASYNC | SND_NODEFAULT);
         }
     }
 

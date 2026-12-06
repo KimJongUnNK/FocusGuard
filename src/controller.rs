@@ -44,6 +44,8 @@ pub struct Controller {
     app_rx: Receiver<String>,
     /// Zuletzt beendete App und wann (für die "Ätsch"-Meldung)
     pub app_blocked: Option<(String, Instant)>,
+    /// Fokus vorbei: (Titel, Text) für das Fertig-Fenster
+    pub finished: Option<(String, String)>,
 }
 
 impl Controller {
@@ -79,6 +81,7 @@ impl Controller {
             app_tx,
             app_rx,
             app_blocked: None,
+            finished: None,
         }
     }
 
@@ -300,6 +303,7 @@ impl Controller {
         self.session.stats.add_false_alarm(now());
         self.end_violation();
         if let Some(w) = &self.worker {
+            w.learn_false_alarm();
             w.snooze(self.settings.snooze_seconds as f64);
         }
         true
@@ -334,8 +338,15 @@ impl Controller {
                 self.app_blocked = None;
                 let mins = ((sum.end - sum.start) / 60.0).round() as i64;
                 if reason == "timer" {
-                    let x = if sum.phone_events == 1 { "1 Mal".to_string() } else { format!("{} Mal", sum.phone_events) };
-                    self.info("Fokus geschafft", format!("{mins} Min. Handy erwischt: {x}."));
+                    let x = match sum.phone_events {
+                        0 => "Kein einziges Mal am Handy. Stark.".to_string(),
+                        1 => "1 Mal am Handy erwischt.".to_string(),
+                        n => format!("{n} Mal am Handy erwischt."),
+                    };
+                    self.finished = Some(("FERTIG!".into(), format!("{mins} Min. Fokus geschafft. {x} Seiten und Apps sind wieder frei.")));
+                    if self.settings.alarm_sound {
+                        self.alarm.chime();
+                    }
                 } else {
                     self.info("Fokus abgebrochen", format!("Nach {mins} Min. Die Seiten sind wieder frei."));
                 }
@@ -435,7 +446,12 @@ mod tests {
     }
 
     fn ctl(e: &Env, opener: Opener) -> Controller {
-        let s = Settings { blocklist: vec!["youtube.com".into()], https_page: false, ..Settings::default() };
+        let s = Settings {
+            blocklist: vec!["youtube.com".into()],
+            https_page: false,
+            learned_path: Some(e.dir.path().join("learned.json")),
+            ..Settings::default()
+        };
         Controller::new(s, Some(e.dir.path().join("settings.json")), e.session(), None, opener, (0, 0), Arc::new(|| {}))
     }
 
@@ -489,7 +505,7 @@ mod tests {
         assert_eq!(st.phone_events.len(), 1);
         assert_eq!(st.false_alarms.len(), 1);
         assert_eq!(st.sessions[0].ended_by, "timer");
-        assert!(c.notices.iter().any(|n| matches!(n, Notice::Info(t, m) if t == "Fokus geschafft" && m.contains("2 Mal"))));
+        assert!(c.finished.as_ref().is_some_and(|(t, m)| t == "FERTIG!" && m.contains("2 Mal am Handy")));
     }
 
     #[test]

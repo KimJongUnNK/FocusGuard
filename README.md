@@ -65,7 +65,7 @@ Unter dem Ring steht **Notausstieg**. Drei Schritte, damit du es dir gut überle
 <details>
 <summary><b>Der Alarm geht los, obwohl ich kein Handy habe.</b></summary>
 
-Im roten Bild auf **Fehlalarm: 60 s Pause** klicken. Geht 3-mal pro Session.
+Im roten Bild auf **Fehlalarm: merken** klicken. Das pausiert 60 s und Focus Guard lernt daraus. Geht 3-mal pro Session.
 </details>
 
 <details>
@@ -75,6 +75,21 @@ Standardmäßig **WhatsApp** und **ZapFast**. Öffnest du eine davon im Fokus, w
 „ÄTSCH! … ist gesperrt. Du musst noch lernen.“ Weitere Apps: unten auf **Gesperrt: …** klicken und den Namen eintragen,
 wie er im Task-Manager unter **Details** steht, ohne `.exe` (z.B. `Discord`, `Telegram`, `Spotify`).
 Windows selbst und Focus Guard lassen sich nicht sperren.
+</details>
+
+<details>
+<summary><b>Ich schreibe auf Papier und bekomme trotzdem Alarm.</b></summary>
+
+Im roten Alarm auf **Fehlalarm: merken** klicken. Focus Guard merkt sich, wie das aussah (z.B. Hand mit Stift auf dem
+Papier) und schlägt bei ähnlichen Bildern nicht mehr an. Ein paar Klicks am Anfang, dann ist Ruhe. Gemerkt werden nur
+winzige 24×24-Merkmale, keine Fotos. Zurücksetzen: unten auf **Gesperrt: …** → **Vergessen**.
+</details>
+
+<details>
+<summary><b>Woher weiß ich, dass der Fokus vorbei ist?</b></summary>
+
+Focus Guard holt sich nach vorne, zeigt groß **FERTIG!**, spielt einen kurzen Ton (nur wenn dein Laptop nicht stumm ist)
+und die Taskleiste blinkt. Seiten und Apps sind dann sofort wieder frei.
 </details>
 
 <details>

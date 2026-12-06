@@ -128,6 +128,9 @@ pub struct Settings {
     pub overlay: bool,
     pub max_false_alarms: u32,
     pub snooze_seconds: u32,
+    /// Nur Tests: wo gelernte Fehlalarme liegen (sonst Datenordner)
+    #[serde(skip)]
+    pub learned_path: Option<std::path::PathBuf>,
 }
 
 impl Default for Settings {
@@ -149,6 +152,7 @@ impl Default for Settings {
             overlay: true,
             max_false_alarms: 3,
             snooze_seconds: 60,
+            learned_path: None,
         }
     }
 }

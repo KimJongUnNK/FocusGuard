@@ -131,6 +131,8 @@ impl Emergency {
 pub struct Sites {
     pub text: String,
     pub apps: String,
+    /// gemerkte Fehlalarme
+    pub learned: usize,
     pub msg: String,
     pub readonly: bool,
 }
@@ -142,6 +144,7 @@ pub enum SitesAction {
     HttpsOn(Vec<String>),
     HttpsOff,
     HttpsTest,
+    Forget,
 }
 
 impl Sites {
@@ -149,6 +152,7 @@ impl Sites {
         Sites {
             text: list.join("\n"),
             apps: apps.iter().map(|a| crate::apps::display_name(a)).collect::<Vec<_>>().join("\n"),
+            learned: crate::learn::count(),
             msg: if readonly { "Während des Fokus gesperrt. Das ist Absicht.".into() } else { String::new() },
             readonly,
         }
@@ -207,8 +211,18 @@ impl Sites {
         if !self.msg.is_empty() {
             ui.label(RichText::new(&self.msg).font(bold(14.0)).color(RED));
         }
-        super::widgets::rule(ui, 2.0);
         let mut act = SitesAction::None;
+        if self.learned > 0 {
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                ui.label(format!("Gelernte Fehlalarme: {}", self.learned));
+                if ghost_button(ui, "Vergessen", !self.readonly).clicked() {
+                    act = SitesAction::Forget;
+                    self.learned = 0;
+                }
+            });
+        }
+        super::widgets::rule(ui, 2.0);
         match https {
             HttpsState::Unsupported => {
                 ui.label("Sperrseite bei https: nur unter Windows. Bei http erscheint sie immer.");

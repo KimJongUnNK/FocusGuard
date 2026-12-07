@@ -121,6 +121,15 @@ Und keine andere App (Zoom, Teams …) darf die Kamera gerade benutzen.
 </details>
 
 <details>
+<summary><b>Wo ist Focus Guard, wenn ich das Fenster schließe?</b></summary>
+
+Unten rechts im Infobereich der Taskleiste (ggf. hinter dem Pfeil **^**). Focus Guard läuft dort weiter, ein laufender Fokus
+natürlich auch. **Klick** aufs Symbol öffnet das Fenster, **Rechtsklick** zeigt das Menü: Fokus starten, Pause, Statistik,
+gesperrte Seiten & Apps, nach Updates suchen, Beenden. Beenden geht erst, wenn kein Fokus läuft.
+Tipp: Symbol aus dem Pfeil-Menü in die Taskleiste ziehen, dann ist es immer sichtbar.
+</details>
+
+<details>
 <summary><b>Wo sehe ich, wie viel ich gelernt habe?</b></summary>
 
 Auf dem Startbildschirm unten auf **Statistik**. Dort steht die Lernzeit der letzten 7 Tage (pro Tag als Balken, Pausen

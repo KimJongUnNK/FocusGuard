@@ -231,12 +231,14 @@ mod win {
         let items = with(|s| s.items.clone());
         unsafe {
             let Ok(m) = CreatePopupMenu() else { return };
+            // "&" markiert in Windows-Menüs ein Tastenkürzel: als "&&" anzeigen
+            let esc = |t: &str| HSTRING::from(t.replace('&', "&&").as_str());
             for it in &items {
                 let _ = match it {
-                    Item::Header(t) => AppendMenuW(m, MF_STRING | MF_GRAYED, 0, &HSTRING::from(t.as_str())),
+                    Item::Header(t) => AppendMenuW(m, MF_STRING | MF_GRAYED, 0, &esc(t)),
                     Item::Action(id, t, en) => {
                         let flags = if *en { MF_STRING } else { MF_STRING | MF_GRAYED };
-                        AppendMenuW(m, flags, *id as usize, &HSTRING::from(t.as_str()))
+                        AppendMenuW(m, flags, *id as usize, &esc(t))
                     }
                     Item::Sep => AppendMenuW(m, MF_SEPARATOR, 0, PCWSTR::null()),
                 };

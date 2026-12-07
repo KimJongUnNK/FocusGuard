@@ -119,6 +119,15 @@ Und keine andere App (Zoom, Teams …) darf die Kamera gerade benutzen.
 </details>
 
 <details>
+<summary><b>Ich muss aufs Klo. Läuft die Zeit weiter?</b></summary>
+
+Nein, wenn du **Pause** drückst (oder Leertaste). Der Timer steht, die Kamera ist aus. Seiten und Apps bleiben trotzdem
+gesperrt, die Pause ist also kein Schlupfloch. Weiter geht's mit **Weiter lernen** oder Klick auf den Ring.
+Eine Pause dauert höchstens 15 Minuten, danach läuft der Timer von selbst weiter und es gibt einen kurzen Ton.
+Die Pausenzeit hängt sich hinten an, du lernst also trotzdem die volle Zeit.
+</details>
+
+<details>
 <summary><b>„Focus Guard läuft bereits (schau im Tray nach)“</b></summary>
 
 Das ist die ganz alte Version (vor 2.0), die noch unsichtbar im Hintergrund läuft. Unten rechts auf den Pfeil **^** klicken,

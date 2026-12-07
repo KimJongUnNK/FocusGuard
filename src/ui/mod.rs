@@ -135,8 +135,16 @@ impl FocusApp {
         if idle && hovering {
             ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
         }
-        if resp.clicked() && inside(resp.interact_pointer_pos()) && idle {
-            self.play();
+        let paused = active && self.ctl.paused();
+        if resp.clicked() && inside(resp.interact_pointer_pos()) && self.dialogs.is_empty() {
+            if idle {
+                self.play();
+            } else if paused {
+                self.ctl.resume();
+            }
+        }
+        if paused && inside(hover_pos) && self.dialogs.is_empty() {
+            ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
         }
         if idle && hovering {
             // Mausrad: eine Raste = 5 min. Touchpad: alle 40 Punkte ein Schritt.
@@ -163,7 +171,8 @@ impl FocusApp {
         }
 
         if active {
-            let col = mix(INK, RED, alert_t);
+            let pause_t = ctx.animate_bool_with_time(id.with("pz"), paused, 0.2);
+            let col = mix(mix(INK, RED, alert_t), MUTE, pause_t);
             let ring_r = side / 2.0 - thick / 2.0;
             draw::ring(p, c, ring_r, thick, INK.gamma_multiply(0.18 * fade_t));
             let total = self.ctl.session.total().max(1.0);
@@ -171,7 +180,22 @@ impl FocusApp {
             let shown = rem as f32 / total as f32 * fade_t + (1.0 - fade_t); // beim Start weich vom Vollkreis
             draw::arc(p, c, ring_r, 0.0, shown, thick, col);
             p.text(c, Align2::CENTER_CENTER, fmt_clock(rem), black((side * 0.19).max(24.0)), col);
-            if let Some(s) = self.ctl.violation_secs() {
+            if let Some(left) = self.ctl.session.pause_left() {
+                p.text(
+                    c - vec2(0.0, side * 0.17),
+                    Align2::CENTER_CENTER,
+                    "PAUSE",
+                    black((side * 0.06).max(14.0)),
+                    INK,
+                );
+                p.text(
+                    c + vec2(0.0, side * 0.17),
+                    Align2::CENTER_CENTER,
+                    format!("Max. noch {} · Klick = weiter", fmt_clock(left)),
+                    bold((side * 0.042).max(12.0)),
+                    MUTE,
+                );
+            } else if let Some(s) = self.ctl.violation_secs() {
                 p.text(
                     c + vec2(0.0, side * 0.17),
                     Align2::CENTER_CENTER,
@@ -561,6 +585,27 @@ impl FocusApp {
             self.play_button(ui, ring_area);
             let mut dock_ui = ui.new_child(egui::UiBuilder::new().max_rect(dock).layout(egui::Layout::top_down(egui::Align::Center)));
             if self.ctl.active() {
+                let paused = self.ctl.paused();
+                let label = if paused { "Weiter lernen" } else { "Pause" };
+                let space = !ctx.memory(|m| m.focused().is_some()) && ui.input(|i| i.key_pressed(Key::Space));
+                if (widgets::solid_button(&mut dock_ui, label, true).clicked() || space) && self.dialogs.is_empty() {
+                    if paused {
+                        self.ctl.resume();
+                    } else {
+                        self.ctl.pause();
+                    }
+                }
+                dock_ui.add_space(4.0);
+                dock_ui.label(
+                    RichText::new(if paused {
+                        "Seiten und Apps bleiben gesperrt, Kamera ist aus."
+                    } else {
+                        "Klo, Wasser holen: Timer anhalten (max. 15 Min.)"
+                    })
+                    .font(bold(13.0))
+                    .color(MUTE),
+                );
+                dock_ui.add_space(14.0);
                 if widgets::link(&mut dock_ui, "Notausstieg", true).clicked() && self.dialogs.is_empty() {
                     let mins = (self.ctl.session.remaining() / 60.0).ceil() as u32;
                     self.dialogs.push_back(Dialog::Emergency(Emergency::new(mins.max(1))));

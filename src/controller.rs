@@ -46,6 +46,8 @@ pub struct Controller {
     pub app_blocked: Option<(String, Instant)>,
     /// Fokus vorbei: (Titel, Text) für das Fertig-Fenster
     pub finished: Option<(String, String)>,
+    /// Restzeit für die Sperrseite: (Ende in Wanduhr-Zeit, eingefrorene Restzeit während der Pause)
+    countdown: Arc<std::sync::Mutex<(f64, Option<f64>)>>,
 }
 
 impl Controller {
@@ -82,6 +84,7 @@ impl Controller {
             app_rx,
             app_blocked: None,
             finished: None,
+            countdown: Arc::new(std::sync::Mutex::new((0.0, None))),
         }
     }
 
@@ -176,8 +179,48 @@ impl Controller {
 
     fn start_services(&mut self) {
         self.start_blockpage();
-        self.start_worker();
+        if !self.session.paused() {
+            self.start_worker();
+        }
         self.start_app_guard();
+    }
+
+    /// Sperrseite auf den aktuellen Stand (läuft / pausiert) bringen.
+    fn sync_countdown(&self) {
+        // Ende in Wanduhr-Zeit umrechnen (die Session kann eine eigene Uhr haben)
+        let rem = self.session.remaining();
+        if let Ok(mut c) = self.countdown.lock() {
+            *c = if self.session.paused() { (0.0, Some(rem)) } else { (now() + rem, None) };
+        }
+    }
+
+    // ---------- Pause ----------
+
+    pub fn paused(&self) -> bool {
+        self.session.paused()
+    }
+
+    /// Pause (Klo, Essen holen): Timer steht, Kamera aus. Seiten und Apps bleiben gesperrt.
+    pub fn pause(&mut self) -> bool {
+        if !self.active() || !self.session.pause() {
+            return false;
+        }
+        if let Some(mut w) = self.worker.take() {
+            w.stop(Duration::from_secs(3));
+        }
+        while self.rx.try_recv().is_ok() {}
+        self.end_violation();
+        self.sync_countdown();
+        true
+    }
+
+    pub fn resume(&mut self) -> bool {
+        if !self.session.resume() {
+            return false;
+        }
+        self.sync_countdown();
+        self.start_worker();
+        true
     }
 
     fn start_app_guard(&mut self) {
@@ -208,9 +251,13 @@ impl Controller {
                 Err(e) => self.info("Sperrseite nur für http", e),
             }
         }
-        // Ende in Wanduhr-Zeit umrechnen (die Session kann eine eigene Uhr haben)
-        let end = now() + self.session.remaining();
-        let srv = BlockPageServer::start(Arc::new(move || end - now()), tls, self.ports.0, self.ports.1);
+        self.sync_countdown();
+        let cd = self.countdown.clone();
+        let remaining = move || match cd.lock() {
+            Ok(c) => c.1.unwrap_or(c.0 - now()),
+            Err(_) => 0.0,
+        };
+        let srv = BlockPageServer::start(Arc::new(remaining), tls, self.ports.0, self.ports.1);
         if let Some(p) = srv.problems.first().cloned() {
             self.info("Sperrseite eingeschränkt", p);
         }
@@ -247,13 +294,20 @@ impl Controller {
                 self.app_blocked = Some((app, Instant::now()));
             }
         }
+        if self.active() && self.session.pause_left().is_some_and(|l| l <= 0.0) {
+            self.resume();
+            self.info("Pause vorbei", format!("{} Min. sind um, der Timer läuft weiter.", (crate::session::MAX_PAUSE_SECS / 60.0) as u32));
+            if self.settings.alarm_sound {
+                self.alarm.chime();
+            }
+        }
         if self.active() && self.session.expired() {
             self.finish("timer", "");
         }
     }
 
     fn on_cam(&mut self, ev: CamEvent) {
-        if !self.active() {
+        if !self.active() || self.paused() {
             return;
         }
         match ev {
@@ -336,7 +390,7 @@ impl Controller {
                 self.blockpage = None;
                 self.apps = None;
                 self.app_blocked = None;
-                let mins = ((sum.end - sum.start) / 60.0).round() as i64;
+                let mins = ((sum.end - sum.start - sum.paused) / 60.0).round() as i64;
                 if reason == "timer" {
                     let x = match sum.phone_events {
                         0 => "Kein einziges Mal am Handy. Stark.".to_string(),
@@ -466,6 +520,32 @@ mod tests {
             std::thread::sleep(Duration::from_millis(10));
         }
         assert!(cond(c), "Bedingung nicht erreicht");
+    }
+
+    #[test]
+    fn pause_stops_camera_keeps_block_and_freezes_blockpage() {
+        let e = Env::new();
+        let mut c = ctl(&e, ok_cam());
+        assert!(c.start_session(25));
+        wait(&mut c, |c| c.active());
+        assert!(c.pause() && c.paused() && c.worker.is_none());
+        assert!(c.session.blocker.is_blocked());
+        c.inject(CamEvent::ViolationStart);
+        c.poll();
+        assert!(!c.overlay_visible(), "in der Pause kein Alarm");
+        e.advance(600.0);
+        c.poll();
+        assert!(c.paused());
+        let frozen = c.countdown.lock().unwrap().1.unwrap();
+        assert!((frozen - 25.0 * 60.0).abs() < 2.0, "{frozen}");
+        assert!(c.resume() && !c.paused() && c.worker.is_some());
+        assert!(c.countdown.lock().unwrap().1.is_none());
+        // überlange Pause: läuft nach 15 Min. von selbst weiter
+        assert!(c.pause());
+        e.advance(crate::session::MAX_PAUSE_SECS + 1.0);
+        c.poll();
+        assert!(!c.paused() && c.active() && c.worker.is_some());
+        c.finish("emergency", "");
     }
 
     #[test]

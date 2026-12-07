@@ -309,7 +309,7 @@ mod tests {
     fn running_session_blocks_uninstall() {
         let dir = crate::testutil::TempDir::new();
         assert!(!session_running(dir.path(), 100.0));
-        let s = crate::session::State { start: 0.0, end: 200.0, planned_min: 3, domains: vec![], phone_events: 0, false_alarms: 0 };
+        let s = crate::session::State { start: 0.0, end: 200.0, planned_min: 3, domains: vec![], phone_events: 0, false_alarms: 0, paused_at: None, paused_total: 0.0, pauses: 0 };
         std::fs::write(dir.path().join("session.json"), serde_json::to_vec(&s).unwrap()).unwrap();
         assert!(session_running(dir.path(), 100.0));
         assert!(!session_running(dir.path(), 300.0));

@@ -13,6 +13,9 @@ pub struct SessionRec {
     pub ended_by: String,
     #[serde(default)]
     pub note: String,
+    /// Pausen in Sekunden (Fokuszeit = end - start - paused)
+    #[serde(default)]
+    pub paused: f64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -52,8 +55,9 @@ impl Stats {
         }
     }
 
-    pub fn add_session(&mut self, start: f64, end: f64, planned_min: u32, ended_by: &str, note: &str) {
-        self.data.sessions.push(SessionRec { start, end, planned_min, ended_by: ended_by.into(), note: note.into() });
+    pub fn add_session(&mut self, start: f64, end: f64, planned_min: u32, ended_by: &str, note: &str, paused: f64) {
+        let paused = (paused * 10.0).round() / 10.0;
+        self.data.sessions.push(SessionRec { start, end, planned_min, ended_by: ended_by.into(), note: note.into(), paused });
         self.save();
     }
 
@@ -78,7 +82,7 @@ mod tests {
         let d = TempDir::new();
         let p = d.path().join("stats.json");
         let mut s = Stats::open(Some(p.clone()));
-        s.add_session(1.0, 61.0, 1, "timer", "");
+        s.add_session(1.0, 61.0, 1, "timer", "", 0.0);
         s.add_phone_event(30.0, 6.54);
         s.add_false_alarm(40.0);
         let s2 = Stats::open(Some(p.clone()));

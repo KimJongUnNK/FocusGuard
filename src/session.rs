@@ -18,6 +18,24 @@ pub struct State {
     pub phone_events: u32,
     #[serde(default)]
     pub false_alarms: u32,
+    /// Seit wann pausiert (None = läuft)
+    #[serde(default)]
+    pub paused_at: Option<f64>,
+    /// Bisher pausierte Sekunden (schon in `end` eingerechnet)
+    #[serde(default)]
+    pub paused_total: f64,
+    #[serde(default)]
+    pub pauses: u32,
+}
+
+/// Längste Pause am Stück. Danach läuft der Timer von selbst weiter.
+pub const MAX_PAUSE_SECS: f64 = 15.0 * 60.0;
+
+impl State {
+    /// Ende inkl. laufender Pause (die zählt höchstens MAX_PAUSE_SECS).
+    pub fn effective_end(&self, now: f64) -> f64 {
+        self.end + self.paused_at.map(|p| (now - p).clamp(0.0, MAX_PAUSE_SECS)).unwrap_or(0.0)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -27,6 +45,8 @@ pub struct Summary {
     pub planned_min: u32,
     pub phone_events: u32,
     pub ended_by: String,
+    /// davon pausiert (Sekunden)
+    pub paused: f64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -78,15 +98,57 @@ impl FocusSession {
     }
 
     pub fn remaining(&self) -> f64 {
-        self.state.as_ref().map(|s| (s.end - self.now()).max(0.0)).unwrap_or(0.0)
+        let now = self.now();
+        self.state.as_ref().map(|s| (s.effective_end(now) - now).max(0.0)).unwrap_or(0.0)
     }
 
     pub fn total(&self) -> f64 {
-        self.state.as_ref().map(|s| s.end - s.start).unwrap_or(0.0)
+        self.state.as_ref().map(|s| f64::from(s.planned_min) * 60.0).unwrap_or(0.0)
     }
 
     pub fn expired(&self) -> bool {
-        self.state.as_ref().is_some_and(|s| self.now() >= s.end)
+        let now = self.now();
+        self.state.as_ref().is_some_and(|s| now >= s.effective_end(now))
+    }
+
+    pub fn paused(&self) -> bool {
+        self.state.as_ref().is_some_and(|s| s.paused_at.is_some())
+    }
+
+    /// Restliche Pausenzeit in Sekunden (None = keine Pause).
+    pub fn pause_left(&self) -> Option<f64> {
+        let now = self.now();
+        let p = self.state.as_ref()?.paused_at?;
+        Some((MAX_PAUSE_SECS - (now - p)).max(0.0))
+    }
+
+    /// Timer anhalten (Klo, Essen holen). Seiten und Apps bleiben gesperrt.
+    pub fn pause(&mut self) -> bool {
+        let now = self.now();
+        match &mut self.state {
+            Some(s) if s.paused_at.is_none() => {
+                s.paused_at = Some(now);
+                s.pauses += 1;
+            }
+            _ => return false,
+        }
+        self.persist();
+        true
+    }
+
+    /// Weiter. Die Pause (höchstens MAX_PAUSE_SECS) hängt sich hinten an.
+    pub fn resume(&mut self) -> bool {
+        let now = self.now();
+        match &mut self.state {
+            Some(s) if s.paused_at.is_some() => {
+                let d = (now - s.paused_at.take().unwrap_or(now)).clamp(0.0, MAX_PAUSE_SECS);
+                s.end += d;
+                s.paused_total += d;
+            }
+            _ => return false,
+        }
+        self.persist();
+        true
     }
 
     /// Erst sperren. Klappt das nicht (keine Admin-Rechte), startet nichts.
@@ -104,6 +166,9 @@ impl FocusSession {
             domains: domains.to_vec(),
             phone_events: 0,
             false_alarms: 0,
+            paused_at: None,
+            paused_total: 0.0,
+            pauses: 0,
         });
         self.persist();
         Ok(())
@@ -120,7 +185,7 @@ impl FocusSession {
             let _ = std::fs::remove_file(&self.path);
             return Ok(Recovered::None);
         };
-        let end = state.end;
+        let end = state.effective_end(self.now());
         self.state = Some(state);
         if self.now() >= end {
             self.finish("timer", "", Some(end))?;
@@ -163,11 +228,13 @@ impl FocusSession {
         };
         self.blocker.unblock()?;
         let t = at.unwrap_or_else(|| self.now());
-        let end = if reason == "timer" { t.min(st.end) } else { t };
-        self.stats.add_session(st.start, end, st.planned_min, reason, note);
+        let eff_end = st.effective_end(t);
+        let end = if reason == "timer" { t.min(eff_end) } else { t };
+        let paused = st.paused_total + st.paused_at.map(|p| (end - p).clamp(0.0, MAX_PAUSE_SECS)).unwrap_or(0.0);
+        self.stats.add_session(st.start, end, st.planned_min, reason, note, paused);
         self.state = None;
         let _ = std::fs::remove_file(&self.path);
-        Ok(Summary { start: st.start, end, planned_min: st.planned_min, phone_events: st.phone_events, ended_by: reason.into() })
+        Ok(Summary { start: st.start, end, planned_min: st.planned_min, phone_events: st.phone_events, ended_by: reason.into(), paused })
     }
 }
 
@@ -229,6 +296,34 @@ pub mod tests {
         assert!(!s.active() && !s.blocker.is_blocked());
         assert_eq!(e.hosts(), b"127.0.0.1 localhost\r\n");
         assert_eq!(s.stats.data.sessions[0].ended_by, "timer");
+    }
+
+    #[test]
+    fn pause_freezes_timer_and_counts_at_most_max() {
+        let e = Env::new();
+        let mut s = e.session();
+        s.start(10, &doms()).unwrap();
+        e.advance(120.0);
+        assert!(s.pause() && !s.pause() && s.paused());
+        e.advance(300.0);
+        assert_eq!(s.remaining(), 480.0, "Timer steht in der Pause");
+        assert_eq!(s.pause_left(), Some(MAX_PAUSE_SECS - 300.0));
+        assert!(s.blocker.is_blocked(), "Sperre bleibt in der Pause");
+        assert!(s.resume() && !s.resume() && !s.paused());
+        e.advance(60.0);
+        assert_eq!(s.remaining(), 420.0);
+        // Absturz während einer zweiten, überlangen Pause: höchstens MAX_PAUSE_SECS zählen
+        s.pause();
+        e.advance(MAX_PAUSE_SECS + 60.0);
+        let mut s2 = e.session();
+        assert_eq!(s2.recover().unwrap(), Recovered::Resumed);
+        assert!(s2.paused());
+        assert_eq!(s2.remaining(), 360.0, "Pause zählt nur bis zum Maximum, danach läuft die Zeit");
+        assert_eq!(s2.pause_left(), Some(0.0));
+        let sum = s2.finish("emergency", "", None).unwrap();
+        assert_eq!(sum.paused, 300.0 + MAX_PAUSE_SECS);
+        assert_eq!(s2.stats.data.sessions[0].paused, 300.0 + MAX_PAUSE_SECS);
+        assert_eq!(s2.state.as_ref().map(|s| s.pauses), None);
     }
 
     #[test]

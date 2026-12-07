@@ -18,7 +18,22 @@ use focus_guard::{
 
 const TITLE: &str = "Focus Guard";
 
+/// Erste Zeile der letzten Panik, für die Absturz-Meldung.
+static LAST_PANIC: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+
+/// Hier merkt sich die App, dass wgpu abgestürzt ist: dann startet sie mit OpenGL.
+fn renderer_file() -> std::path::PathBuf {
+    data_dir().join("renderer.txt")
+}
+
 fn crash_log(info: &std::panic::PanicHookInfo<'_>) {
+    let msg = info.payload_as_str().unwrap_or("unbekannter Fehler").to_string();
+    if msg.contains("wgpu") {
+        let _ = std::fs::write(renderer_file(), "glow");
+    }
+    if let Ok(mut m) = LAST_PANIC.lock() {
+        *m = msg.lines().take(4).collect::<Vec<_>>().join("\n");
+    }
     let path = data_dir().join("crash.log");
     let text = format!(
         "Focus Guard {} ist abgestürzt ({:.0}).\n{info}\n\n{}",
@@ -207,36 +222,46 @@ fn run_app() -> i32 {
     }
     // Erst wgpu (DirectX 12/Vulkan, auch Software-Fallback), sonst OpenGL: Fenster muss auf jedem Rechner aufgehen.
     let started = Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let mut r = Ok(());
-    for renderer in [eframe::Renderer::Wgpu, eframe::Renderer::Glow] {
-        let options = eframe::NativeOptions { viewport: viewport.clone(), renderer, centered: true, persist_window: false, ..Default::default() };
-        let started2 = started.clone();
-        r = eframe::run_native(
-            TITLE,
-            options,
-            Box::new(move |cc| {
-                started2.store(true, std::sync::atomic::Ordering::SeqCst);
-                let ctx = cc.egui_ctx.clone();
-                let blocker = HostsBlocker::system();
-                let session = FocusSession::new(blocker, Stats::open(None), None, None);
-                let ctl = Controller::new(
-                    Settings::load(),
-                    None,
-                    session,
-                    Some(HttpsPage::system()),
-                    camera::system_opener(),
-                    (80, 443),
-                    Arc::new(move || ctx.request_repaint()),
-                );
-                Ok(Box::new(FocusApp::new(cc, ctl, platform::monitor_count())))
-            }),
-        );
-        // Nur neu versuchen, wenn die App gar nicht erst lief (Grafik-Start gescheitert)
-        if r.is_ok() || started.load(std::sync::atomic::Ordering::SeqCst) {
-            break;
-        }
-    }
+    // Grafik-Ausgabe: wgpu, nach einem wgpu-Absturz OpenGL (glow). Gemerkt in renderer.txt.
+    let glow = std::fs::read_to_string(renderer_file()).is_ok_and(|s| s.trim() == "glow");
+    let renderer = if glow { eframe::Renderer::Glow } else { eframe::Renderer::Wgpu };
+    let options = eframe::NativeOptions { viewport, renderer, centered: true, persist_window: false, ..Default::default() };
+    let started2 = started.clone();
+    let r = eframe::run_native(
+        TITLE,
+        options,
+        Box::new(move |cc| {
+            started2.store(true, std::sync::atomic::Ordering::SeqCst);
+            let ctx = cc.egui_ctx.clone();
+            let blocker = HostsBlocker::system();
+            let session = FocusSession::new(blocker, Stats::open(None), None, None);
+            let ctl = Controller::new(
+                Settings::load(),
+                None,
+                session,
+                Some(HttpsPage::system()),
+                camera::system_opener(),
+                (80, 443),
+                Arc::new(move || ctx.request_repaint()),
+            );
+            Ok(Box::new(FocusApp::new(cc, ctl, platform::monitor_count())))
+        }),
+    );
     if let Err(e) = r {
+        // Grafik-Start gescheitert: einmal mit der anderen Ausgabe neu starten (ein zweites Fenstersystem im
+        // selben Prozess geht nicht). FG_RENDERER_RETRY verhindert eine Endlosschleife.
+        if !started.load(std::sync::atomic::Ordering::SeqCst) && std::env::var_os("FG_RENDERER_RETRY").is_none() {
+            let other = if glow { "wgpu" } else { "glow" };
+            let _ = std::fs::write(renderer_file(), other);
+            drop(_guard);
+            let args: Vec<String> = std::env::args().skip(1).filter(|a| a != "--updated").collect();
+            if let Ok(exe) = std::env::current_exe() {
+                if std::process::Command::new(exe).args(&args).arg("--updated").env("FG_RENDERER_RETRY", "1").spawn().is_ok() {
+                    return 0;
+                }
+            }
+        }
+        let _ = std::fs::remove_file(renderer_file()); // nächster Start probiert wieder beides
         platform::message_box(
             &format!(
                 "Das Fenster konnte nicht starten: {e}\n\nGrafiktreiber aktuell? Eine laufende Session bleibt gesperrt; \
@@ -273,14 +298,22 @@ fn main() {
         match r {
             Ok(c) => c,
             Err(_) => {
-                platform::message_box(
-                    &format!(
-                        "Focus Guard ist abgestürzt. Details: {}\n\nEine laufende Session bleibt gesperrt und läuft beim \
-                         nächsten Start weiter.",
-                        data_dir().join("crash.log").display()
-                    ),
-                    true,
-                );
+                let reason = LAST_PANIC.lock().map(|m| m.clone()).unwrap_or_default();
+                // Fokus läuft? Sofort neu starten (mit OpenGL, falls die Grafik schuld war): Sperre, Kamera und
+                // App-Sperre laufen ohne Klick weiter. --updated wartet, bis diese Instanz ihre Sperre freigibt.
+                let running = focus_guard::install::session_running(&data_dir(), focus_guard::session::now());
+                let restarted = running
+                    && std::env::current_exe().is_ok_and(|exe| std::process::Command::new(exe).arg("--updated").spawn().is_ok());
+                if !restarted {
+                    platform::message_box(
+                        &format!(
+                            "Focus Guard ist abgestürzt:\n{reason}\n\nEinfach neu starten, beim nächsten Mal nimmt Focus Guard \
+                             wenn nötig eine andere Grafik-Ausgabe. Details: {}",
+                            data_dir().join("crash.log").display()
+                        ),
+                        true,
+                    );
+                }
                 1
             }
         }

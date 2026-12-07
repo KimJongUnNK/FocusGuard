@@ -1,6 +1,6 @@
 [package]
 name = "focus-guard"
-version = "2.6.0"
+version = "2.6.1"
 edition = "2021"
 description = "Fokus-Modus: sperrt Seiten, erkennt das Handy in der Hand per Webcam."
 license = "MIT"
@@ -11,8 +11,8 @@ name = "FocusGuard"
 path = "src/main.rs"
 
 [dependencies]
-eframe = { version = "0.38", default-features = false, features = ["default_fonts", "wgpu_no_default_features", "glow", "x11", "wayland"] }
-# wgpu nur mit dem Backend, das das System wirklich hat (Windows: DirectX 12). Fallback ist glow (OpenGL).
+eframe = { version = "0.38", default-features = false, features = ["default_fonts", "wgpu", "glow", "x11", "wayland"] }
+# wgpu mit allen Backends (Vulkan, DX12, GL): "nur DX12" ließ in 2.6.0 das Alarm-Fenster abstürzen (Invalid surface)
 tract-onnx = { version = "0.23", default-features = false }
 tract-linalg = { version = "0.23", features = ["multithread-mm"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "ico"] }
@@ -26,16 +26,6 @@ sha1 = "0.10"
 fd-lock = "4"
 time = { version = "0.3", features = ["local-offset"] }
 ureq = { version = "2", default-features = false, features = ["tls", "native-certs"] }
-
-[target.'cfg(windows)'.dependencies.wgpu]
-version = "30"
-default-features = false
-features = ["std", "wgsl", "dx12"]
-
-[target.'cfg(not(windows))'.dependencies.wgpu]
-version = "30"
-default-features = false
-features = ["std", "wgsl", "vulkan", "gles"]
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.101", features = [

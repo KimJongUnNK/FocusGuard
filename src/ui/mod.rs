@@ -45,6 +45,8 @@ pub struct FocusApp {
     update: crate::update::Shared,
     finished_shown: bool,
     update_manual: bool,
+    /// Update installiert: Schließen ist erlaubt, auch mitten im Fokus (die neue Version macht weiter)
+    updating: bool,
 }
 
 impl FocusApp {
@@ -77,6 +79,7 @@ impl FocusApp {
             update: Arc::new(std::sync::Mutex::new(crate::update::State::Idle)),
             finished_shown: false,
             update_manual: false,
+            updating: false,
         }
     }
 
@@ -570,7 +573,7 @@ impl FocusApp {
         }
         // Schließen während des Fokus: nur minimieren
         if ctx.input(|i| i.viewport().close_requested()) {
-            if self.ctl.active() || self.ctl.starting() {
+            if (self.ctl.active() || self.ctl.starting()) && !self.updating {
                 ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
                 ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
                 self.ctl.notices.push(Notice::Info(
@@ -740,8 +743,12 @@ impl FocusApp {
         let state = self.update.lock().unwrap_or_else(|p| p.into_inner()).clone();
         if let State::Ready(exe) = &state {
             // Neue Version starten, diese beenden. --updated: wartet, bis diese Instanz ihre Sperre freigibt
+            // Läuft ein Fokus, übernimmt die neue Version ihn nahtlos: session.json + Hosts-Sperre bleiben bestehen.
             match std::process::Command::new(exe).arg("--updated").spawn() {
-                Ok(_) => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+                Ok(_) => {
+                    self.updating = true;
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                }
                 Err(e) => {
                     self.ctl.notices.push(Notice::Error("Update".into(), format!("Neustart fehlgeschlagen: {e}. Bitte Focus Guard neu öffnen.")));
                 }
@@ -752,9 +759,6 @@ impl FocusApp {
         if let State::Failed(e) = &state {
             self.ctl.notices.push(Notice::Error("Update fehlgeschlagen".into(), e.clone()));
             *self.update.lock().unwrap_or_else(|p| p.into_inner()) = State::Idle;
-            return;
-        }
-        if self.ctl.active() || self.ctl.starting() {
             return;
         }
         let ver = crate::update::current_version();

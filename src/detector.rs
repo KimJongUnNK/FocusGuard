@@ -11,8 +11,56 @@
 use anyhow::{Context, Result};
 use tract_onnx::prelude::*;
 
-pub const YOLOX_ONNX: &[u8] = include_bytes!("../models/object_detection_yolox_2022nov.onnx");
-pub const PALM_ONNX: &[u8] = include_bytes!("../models/palm_detection_mediapipe_2023feb.onnx");
+// Gewichte als float16 (tools/pack_models.py … f16): 20 statt 40 MB in der exe, Ergebnisse identisch
+pub const YOLOX_ONNX: &[u8] = include_bytes!("../models/object_detection_yolox_2022nov.f16.onnx");
+pub const PALM_ONNX: &[u8] = include_bytes!("../models/palm_detection_mediapipe_2023feb.f16.onnx");
+
+const SCALE_SUFFIX: &str = "__fgscale";
+
+/// Gepackte int8-Gewichte zurück in float32 (Gegenstück zu tools/pack_models.py).
+fn unpack(proto: &mut tract_onnx::pb::ModelProto) -> Result<()> {
+    use tract_onnx::pb::tensor_proto::DataType;
+    let Some(g) = proto.graph.as_mut() else { return Ok(()) };
+    let scales: std::collections::HashMap<String, Vec<f32>> = g
+        .initializer
+        .iter()
+        .filter_map(|t| {
+            let base = t.name.strip_suffix(SCALE_SUFFIX)?;
+            let v = if t.float_data.is_empty() {
+                t.raw_data.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect()
+            } else {
+                t.float_data.clone()
+            };
+            Some((base.to_string(), v))
+        })
+        .collect();
+    g.initializer.retain(|t| !t.name.ends_with(SCALE_SUFFIX));
+    for t in g.initializer.iter_mut() {
+        if t.data_type == DataType::Float16 as i32 {
+            let out: Vec<u8> = t
+                .raw_data
+                .chunks_exact(2)
+                .flat_map(|c| tract_onnx::prelude::f16::from_le_bytes([c[0], c[1]]).to_f32().to_le_bytes())
+                .collect();
+            t.raw_data = out;
+            t.data_type = DataType::Float as i32;
+            continue;
+        }
+        let Some(sc) = scales.get(&t.name) else { continue };
+        anyhow::ensure!(t.data_type == DataType::Int8 as i32, "{}: erwartet int8", t.name);
+        let rows = sc.len();
+        let n = t.raw_data.len();
+        anyhow::ensure!(rows > 0 && n % rows == 0, "{}: Form passt nicht", t.name);
+        let per = n / rows;
+        let mut out = Vec::with_capacity(n * 4);
+        for (i, &q) in t.raw_data.iter().enumerate() {
+            out.extend_from_slice(&(q as i8 as f32 * sc[i / per]).to_le_bytes());
+        }
+        t.raw_data = out;
+        t.data_type = DataType::Float as i32;
+    }
+    Ok(())
+}
 
 const COCO_CELL_PHONE: usize = 67;
 const YOLO_SIZE: usize = 640;
@@ -168,8 +216,11 @@ pub struct Detector {
 
 /// Reines Rust (tract): keine DLLs, keine C++-Laufzeit, läuft in der einzelnen exe.
 fn load(bytes: &[u8], shape: [usize; 4]) -> Result<Model> {
-    let m = tract_onnx::onnx()
-        .model_for_read(&mut std::io::Cursor::new(bytes))
+    let onnx = tract_onnx::onnx();
+    let mut proto = onnx.proto_model_for_read(&mut std::io::Cursor::new(bytes)).map_err(|e| anyhow::anyhow!("{e:#}"))?;
+    unpack(&mut proto)?;
+    let m = onnx
+        .model_for_proto_model(&proto)
         .map_err(|e| anyhow::anyhow!("{e:#}"))?
         .with_input_fact(0, f32::fact(shape).into())
         .and_then(|m| m.into_optimized())

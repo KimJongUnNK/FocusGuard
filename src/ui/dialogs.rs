@@ -341,3 +341,130 @@ pub fn modal_frame() -> egui::Frame {
         .inner_margin(egui::Margin::symmetric(32, 28))
         .shadow(egui::Shadow { offset: [0, 12], blur: 48, spread: 0, color: Color32::from_black_alpha(190) })
 }
+
+// ---------- Statistik ----------
+
+/// Dauer lesbar: "45 min", "2 h", "1 h 20 min".
+pub fn fmt_hm(min: f64) -> String {
+    let m = min.max(0.0).round() as u64;
+    match (m / 60, m % 60) {
+        (0, m) => format!("{m} min"),
+        (h, 0) => format!("{h} h"),
+        (h, m) => format!("{h} h {m} min"),
+    }
+}
+
+fn tile(ui: &mut Ui, w: f32, value: &str, label: &str, alert: bool) {
+    egui::Frame::new().fill(FIELD).corner_radius(CornerRadius::same(R)).inner_margin(egui::Margin::symmetric(14, 10)).show(ui, |ui| {
+        ui.vertical(|ui| {
+            ui.set_width(w - 28.0);
+            ui.spacing_mut().item_spacing.y = 2.0;
+            ui.label(RichText::new(value).font(black(22.0)).color(if alert { RED } else { INK }));
+            ui.label(RichText::new(label).font(bold(12.0)).color(MUTE));
+        });
+    });
+}
+
+/// Wochenübersicht. true = schließen.
+pub fn stats(ui: &mut Ui, o: &crate::stats::Overview) -> bool {
+    ui.set_width(width(ui, 520.0));
+    let w = ui.available_width();
+    ui.label(RichText::new("Deine Woche").font(black(24.0)));
+    super::widgets::rule(ui, 3.0);
+    if o.total_sessions == 0 {
+        ui.add_space(6.0);
+        ui.label("Noch keine Session. Drück Play und leg los, hier siehst du dann, wie viel du gelernt hast.");
+    } else {
+        ui.add_space(4.0);
+        ui.label(RichText::new(fmt_hm(o.week_min)).font(black(40.0)).color(INK));
+        let diff = o.week_min - o.prev_week_min;
+        let cmp = if o.prev_week_min < 1.0 {
+            "gelernt in den letzten 7 Tagen".to_string()
+        } else if diff.abs() < 1.0 {
+            "genauso viel wie die 7 Tage davor".to_string()
+        } else if diff > 0.0 {
+            format!("{} mehr als die 7 Tage davor", fmt_hm(diff))
+        } else {
+            format!("{} weniger als die 7 Tage davor", fmt_hm(-diff))
+        };
+        ui.label(RichText::new(cmp).font(bold(13.0)).color(MUTE));
+        ui.add_space(14.0);
+
+        // Balken: Lernzeit pro Tag
+        let (rect, _) = ui.allocate_exact_size(egui::vec2(w, 150.0), egui::Sense::hover());
+        let p = ui.painter();
+        let top = o.days.iter().map(|d| d.minutes).fold(60.0, f64::max);
+        let slot = w / 7.0;
+        let bar_w = (slot * 0.56).min(44.0);
+        let chart_h = rect.height() - 40.0;
+        for (i, d) in o.days.iter().enumerate() {
+            let cx = rect.left() + slot * (i as f32 + 0.5);
+            let base = rect.top() + 18.0 + chart_h;
+            let h = (d.minutes / top) as f32 * chart_h;
+            let col = if d.today { INK } else { INK.gamma_multiply(0.45) };
+            if d.minutes >= 0.5 {
+                let r = egui::Rect::from_min_max(egui::pos2(cx - bar_w / 2.0, base - h.max(6.0)), egui::pos2(cx + bar_w / 2.0, base));
+                p.rect_filled(r, CornerRadius::same(8), col);
+                let v = if d.minutes < 60.0 { format!("{:.0}", d.minutes) } else { format!("{:.0}:{:02.0}", (d.minutes / 60.0).floor(), d.minutes % 60.0) };
+                p.text(egui::pos2(cx, r.top() - 3.0), egui::Align2::CENTER_BOTTOM, v, bold(12.0), col);
+            } else {
+                p.rect_filled(
+                    egui::Rect::from_min_max(egui::pos2(cx - bar_w / 2.0, base - 3.0), egui::pos2(cx + bar_w / 2.0, base)),
+                    CornerRadius::same(2),
+                    LINE,
+                );
+            }
+            p.text(egui::pos2(cx, base + 8.0), egui::Align2::CENTER_TOP, d.label, bold(13.0), if d.today { INK } else { MUTE });
+        }
+        ui.add_space(10.0);
+
+        // Kacheln
+        let tw = (w - 10.0) / 2.0;
+        let streak = match o.streak {
+            1 => "1 Tag".to_string(),
+            n => format!("{n} Tage"),
+        };
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 10.0;
+            tile(ui, tw, &streak, "in Folge gelernt", false);
+            tile(ui, tw, &format!("{} von {}", o.done_week, o.sessions_week), "Sessions durchgezogen", false);
+        });
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 10.0;
+            tile(ui, tw, &format!("{}×", o.phone_week), "am Handy erwischt", o.phone_week > 0);
+            tile(ui, tw, &o.emergencies_week.to_string(), "Notausstiege", o.emergencies_week > 0);
+        });
+        ui.add_space(10.0);
+        ui.label(
+            RichText::new(format!(
+                "Insgesamt {} in {} Sessions · Längste: {} · Pausen diese Woche: {} · Fehlalarme: {}",
+                fmt_hm(o.total_min),
+                o.total_sessions,
+                fmt_hm(o.best_min),
+                fmt_hm(o.paused_min_week),
+                o.false_week
+            ))
+            .font(bold(12.0))
+            .color(MUTE),
+        );
+    }
+    ui.add_space(10.0);
+    let mut close = false;
+    ui.horizontal(|ui| {
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            close = solid_button(ui, "Schließen", true).clicked() || ui.input(|i| i.key_pressed(Key::Enter));
+        });
+    });
+    close
+}
+
+#[cfg(test)]
+mod stats_tests {
+    #[test]
+    fn durations_read_naturally() {
+        assert_eq!(super::fmt_hm(45.0), "45 min");
+        assert_eq!(super::fmt_hm(120.0), "2 h");
+        assert_eq!(super::fmt_hm(80.4), "1 h 20 min");
+    }
+}

@@ -49,11 +49,13 @@ oder den Desktop. Updates holt die App selbst (Knopf oben).
 <tr>
 <td width="33%" align="center"><img src="docs/start.png" alt="Startbildschirm" width="260"><br><b>1. Zeit wählen</b><br><sub>− / + oder 15 · 25 · 45 · 1h · 1h30 · 2h.<br>Oder die Zeit anklicken und selbst tippen: <code>50</code>, <code>1h20</code>, <code>2h</code>.</sub></td>
 <td width="33%" align="center"><img src="docs/seiten.png" alt="Gesperrte Seiten" width="260"><br><b>2. Seiten & Apps festlegen</b><br><sub>„Gesperrt: … Seiten, … Apps“ anklicken. Ein Link bzw. App-Name pro Zeile. YouTube, Instagram, TikTok, WhatsApp und ZapFast sind schon drin.</sub></td>
-<td width="33%" align="center"><img src="docs/fokus.png" alt="Fokus läuft" width="260"><br><b>3. Play drücken</b><br><sub>Seiten sind gesperrt, der Ring zählt runter. Wenn die Zeit um ist, ist alles automatisch wieder frei.</sub></td>
+<td width="33%" align="center"><img src="docs/fokus.png" alt="Fokus läuft" width="260"><br><b>3. Play drücken</b><br><sub>Seiten sind gesperrt, der Ring zählt runter. Musst du kurz weg: <b>Pause</b>. Wenn die Zeit um ist, ist alles automatisch wieder frei.</sub></td>
 </tr>
 </table>
 
 <p align="center"><img src="docs/alarm.png" alt="Alarm: Handy weg." width="720"><br><sub>Handy in der Hand? Vollbild-Alarm mit Sirene, bis es wieder weg ist.</sub></p>
+
+<p align="center"><img src="docs/statistik.png" alt="Statistik: Lernzeit pro Tag, Serie, Handy-Erwischungen" width="360"><br><sub><b>Statistik</b> (unten auf dem Startbildschirm): Lernzeit der letzten 7 Tage, wie viele Tage in Folge, wie oft am Handy.</sub></p>
 
 **Wichtig:** Die Webcam muss dich sehen. Laptop so hinstellen, dass Oberkörper und Hände im Bild sind.
 
@@ -116,6 +118,14 @@ Mit **Später** sind die Seiten trotzdem gesperrt, der Browser zeigt nur einen V
 
 Webcam angeschlossen? Unter **Einstellungen → Datenschutz (und Sicherheit) → Kamera** muss der Zugriff für Desktop-Apps erlaubt sein.
 Und keine andere App (Zoom, Teams …) darf die Kamera gerade benutzen.
+</details>
+
+<details>
+<summary><b>Wo sehe ich, wie viel ich gelernt habe?</b></summary>
+
+Auf dem Startbildschirm unten auf **Statistik**. Dort steht die Lernzeit der letzten 7 Tage (pro Tag als Balken, Pausen
+zählen nicht mit), der Vergleich zur Woche davor, wie viele Tage du in Folge gelernt hast (ab 5 Minuten zählt ein Tag),
+wie viele Sessions du durchgezogen hast und wie oft du am Handy erwischt wurdest. Alles bleibt auf deinem Laptop.
 </details>
 
 <details>
@@ -210,7 +220,7 @@ Am Ende wird der Block byte-genau entfernt, der Rest der Datei bleibt unangetast
 
 ### Daten
 
-`%APPDATA%\FocusGuard`: `settings.json`, `stats.json` (Sessions, Handy-Erwischungen, Fehlalarme, Notausstiege),
+`%APPDATA%\FocusGuard`: `settings.json`, `stats.json` (Sessions inkl. Pausen, Handy-Erwischungen, Fehlalarme, Notausstiege),
 `session.json` (nur während des Fokus), `blockpage\`, `selftest.log`, `crash.log` (nur nach einem Absturz).
 
 ### Kommandozeile

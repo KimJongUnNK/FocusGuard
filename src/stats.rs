@@ -72,10 +72,153 @@ impl Stats {
     }
 }
 
+// ---------- Auswertung für die Statistik-Ansicht ----------
+
+const DAY: f64 = 86_400.0;
+const WEEKDAYS: [&str; 7] = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
+/// Ab so vielen Fokus-Minuten zählt ein Tag für die Serie.
+pub const STREAK_MIN: f64 = 5.0;
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct DayBar {
+    pub label: &'static str,
+    pub minutes: f64,
+    pub today: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Overview {
+    /// Die letzten 7 Tage, heute zuletzt
+    pub days: Vec<DayBar>,
+    pub week_min: f64,
+    pub prev_week_min: f64,
+    pub sessions_week: usize,
+    pub done_week: usize,
+    pub emergencies_week: usize,
+    pub phone_week: usize,
+    pub false_week: usize,
+    pub paused_min_week: f64,
+    /// Tage in Folge mit Fokus (heute zählt, sobald gelernt; sonst ab gestern)
+    pub streak: u32,
+    pub total_min: f64,
+    pub total_sessions: usize,
+    pub best_min: f64,
+}
+
+/// Lokale Zeitzone in Sekunden östlich von UTC (Windows). Fällt auf UTC zurück.
+pub fn local_offset() -> i64 {
+    time::UtcOffset::current_local_offset().map(|o| i64::from(o.whole_seconds())).unwrap_or(0)
+}
+
+impl SessionRec {
+    /// Reine Fokuszeit in Minuten (ohne Pausen).
+    pub fn focus_min(&self) -> f64 {
+        ((self.end - self.start - self.paused) / 60.0).max(0.0)
+    }
+}
+
+impl StatsData {
+    pub fn overview(&self, now: f64, offset: i64) -> Overview {
+        let day = |ts: f64| ((ts + offset as f64) / DAY).floor() as i64;
+        let today = day(now);
+        let in_week = |ts: f64| (0..7).contains(&(today - day(ts)));
+        let in_prev = |ts: f64| (7..14).contains(&(today - day(ts)));
+        let mut per_day: std::collections::HashMap<i64, f64> = std::collections::HashMap::new();
+        let mut o = Overview::default();
+        for s in &self.sessions {
+            let m = s.focus_min();
+            *per_day.entry(day(s.start)).or_default() += m;
+            o.total_min += m;
+            o.total_sessions += 1;
+            o.best_min = o.best_min.max(m);
+            if in_week(s.start) {
+                o.week_min += m;
+                o.sessions_week += 1;
+                o.paused_min_week += s.paused / 60.0;
+                if s.ended_by == "timer" {
+                    o.done_week += 1;
+                } else {
+                    o.emergencies_week += 1;
+                }
+            } else if in_prev(s.start) {
+                o.prev_week_min += m;
+            }
+        }
+        o.phone_week = self.phone_events.iter().filter(|p| in_week(p.ts)).count();
+        o.false_week = self.false_alarms.iter().filter(|f| in_week(f.ts)).count();
+        o.days = (0..7)
+            .rev()
+            .map(|back| {
+                let d = today - back;
+                DayBar {
+                    label: WEEKDAYS[(d + 3).rem_euclid(7) as usize], // 1.1.1970 war ein Donnerstag
+                    minutes: per_day.get(&d).copied().unwrap_or(0.0),
+                    today: back == 0,
+                }
+            })
+            .collect();
+        let learned = |d: i64| per_day.get(&d).is_some_and(|m| *m >= STREAK_MIN);
+        let mut d = if learned(today) { today } else { today - 1 };
+        while learned(d) {
+            o.streak += 1;
+            d -= 1;
+        }
+        o
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::testutil::TempDir;
+
+    fn rec(start: f64, min: f64, paused_min: f64, by: &str) -> SessionRec {
+        SessionRec {
+            start,
+            end: start + (min + paused_min) * 60.0,
+            planned_min: min as u32,
+            ended_by: by.into(),
+            note: String::new(),
+            paused: paused_min * 60.0,
+        }
+    }
+
+    #[test]
+    fn overview_counts_week_streak_and_days() {
+        // "jetzt" = Montag, 7.12.2026, 15:00 in UTC+1
+        let off = 3600;
+        let now = 1_796_598_000.0 + 15.0 * 3600.0; // lokale Mitternacht + 15 h
+        let d = |back: f64, h: f64| now - back * DAY - 15.0 * 3600.0 + h * 3600.0;
+        let data = StatsData {
+            sessions: vec![
+                rec(d(0.0, 9.0), 50.0, 10.0, "timer"),     // heute
+                rec(d(1.0, 23.5), 30.0, 0.0, "emergency"), // gestern spät (lokal)
+                rec(d(2.0, 10.0), 3.0, 0.0, "timer"),      // vorgestern, zu kurz für die Serie
+                rec(d(3.0, 10.0), 45.0, 0.0, "timer"),
+                rec(d(9.0, 10.0), 120.0, 0.0, "timer"), // Vorwoche
+            ],
+            phone_events: vec![PhoneRec { ts: d(0.0, 9.5), dur: 4.0 }, PhoneRec { ts: d(9.0, 11.0), dur: 2.0 }],
+            false_alarms: vec![FalseAlarmRec { ts: d(1.0, 23.6) }],
+        };
+        let o = data.overview(now, off);
+        assert_eq!(o.days.len(), 7);
+        assert_eq!(o.days[6].label, "Mo");
+        assert!(o.days[6].today && !o.days[5].today);
+        assert_eq!(o.days[6].minutes, 50.0, "Pause zählt nicht als Fokus");
+        assert_eq!(o.days[5].minutes, 30.0);
+        assert_eq!(o.week_min, 50.0 + 30.0 + 3.0 + 45.0);
+        assert_eq!(o.prev_week_min, 120.0);
+        assert_eq!((o.sessions_week, o.done_week, o.emergencies_week), (4, 3, 1));
+        assert_eq!((o.phone_week, o.false_week), (1, 1));
+        assert_eq!(o.paused_min_week, 10.0);
+        assert_eq!(o.streak, 2, "heute + gestern; vorgestern nur 3 Min.");
+        assert_eq!(o.best_min, 120.0);
+        assert_eq!(o.total_sessions, 5);
+        // Heute noch nichts gelernt: Serie zählt ab gestern weiter
+        let o2 = data.overview(now + DAY, off);
+        assert_eq!(o2.streak, 2, "Mo + So, Sa war zu kurz");
+        assert_eq!(o2.days[6].minutes, 0.0);
+    }
 
     #[test]
     fn persists_and_survives_garbage() {

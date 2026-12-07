@@ -21,6 +21,7 @@ enum Dialog {
     HttpsConsent { then_start: Option<u32> },
     Sites(Sites),
     Emergency(Emergency),
+    Stats(Box<crate::stats::Overview>),
 }
 
 struct Toast {
@@ -401,6 +402,11 @@ impl FocusApp {
                     },
                 }
             }
+            Dialog::Stats(o) => {
+                if dialogs::stats(ui, o) {
+                    keep = false;
+                }
+            }
             Dialog::Emergency(e) => {
                 if !self.ctl.active() {
                     keep = false; // Session lief inzwischen ab
@@ -508,6 +514,10 @@ impl FocusApp {
     pub fn open_sites(&mut self) {
         self.dialogs.push_back(Dialog::Sites(Sites::new(&self.ctl.settings.blocklist, &self.ctl.settings.app_blocklist, self.ctl.active())));
     }
+    pub fn open_stats(&mut self) {
+        let o = self.ctl.session.stats.data.overview(crate::session::now(), crate::stats::local_offset());
+        self.dialogs.push_back(Dialog::Stats(Box::new(o)));
+    }
     pub fn open_emergency(&mut self) {
         self.dialogs.push_back(Dialog::Emergency(Emergency::new(10)));
     }
@@ -579,7 +589,7 @@ impl FocusApp {
         egui::CentralPanel::default().frame(egui::Frame::new().fill(PAPER).inner_margin(egui::Margin::same(24))).show(ui, |ui| {
             let full = ui.available_rect_before_wrap();
             // fester unterer Bereich: der Ring springt beim Wechsel Leerlauf <-> Fokus nicht
-            let dock_h = 172.0;
+            let dock_h = 196.0;
             let ring_area = Rect::from_min_max(full.min, pos2(full.max.x, full.max.y - dock_h));
             let dock = Rect::from_min_max(pos2(full.min.x, full.max.y - dock_h + 8.0), full.max);
             self.play_button(ui, ring_area);
@@ -617,6 +627,10 @@ impl FocusApp {
                 let label = if a > 0 { format!("Gesperrt: {n} Seiten, {a} Apps") } else { format!("Gesperrte Seiten ({n})") };
                 if widgets::link(&mut dock_ui, &label, false).clicked() && self.dialogs.is_empty() {
                     self.dialogs.push_back(Dialog::Sites(Sites::new(&self.ctl.settings.blocklist, &self.ctl.settings.app_blocklist, false)));
+                }
+                dock_ui.add_space(2.0);
+                if widgets::link(&mut dock_ui, "Statistik", false).clicked() && self.dialogs.is_empty() {
+                    self.open_stats();
                 }
             }
             // Tastatur: Enter/Leertaste startet, Pfeile ändern die Dauer (nicht beim Tippen)

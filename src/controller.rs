@@ -397,7 +397,10 @@ impl Controller {
                         1 => "1 Mal am Handy erwischt.".to_string(),
                         n => format!("{n} Mal am Handy erwischt."),
                     };
-                    self.finished = Some(("FERTIG!".into(), format!("{mins} Min. Fokus geschafft. {x} Seiten und Apps sind wieder frei.")));
+                    let streak = self.session.stats.data.overview(now(), crate::stats::local_offset()).streak;
+                    let serie = if streak >= 2 { format!(" {streak} Tage in Folge gelernt!") } else { String::new() };
+                    self.finished =
+                        Some(("FERTIG!".into(), format!("{mins} Min. Fokus geschafft. {x}{serie} Seiten und Apps sind wieder frei.")));
                     if self.settings.alarm_sound {
                         self.alarm.chime();
                     }

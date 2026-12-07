@@ -9,6 +9,7 @@ pub mod certs;
 pub mod config;
 pub mod controller;
 pub mod detector;
+pub mod install;
 pub mod paths;
 pub mod platform;
 pub mod selftest;

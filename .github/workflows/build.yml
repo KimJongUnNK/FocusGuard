@@ -50,6 +50,27 @@ jobs:
           "Version: $v"
           (Get-Item target\release\FocusGuard.exe).Length / 1MB | ForEach-Object { "Größe: {0:N1} MB" -f $_ }
 
+      - name: Installieren und Deinstallieren
+        shell: pwsh
+        run: |
+          $env:FOCUSGUARD_HOME = "$env:RUNNER_TEMP\fghome"
+          $p = Start-Process -FilePath target\release\FocusGuard.exe -ArgumentList "--install" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Installation fehlgeschlagen ($($p.ExitCode))" }
+          $exe = "$env:ProgramFiles\Focus Guard\FocusGuard.exe"
+          if (-not (Test-Path $exe)) { throw "exe fehlt in Programme" }
+          if (-not (Test-Path "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\Focus Guard.lnk")) { throw "Startmenü-Verknüpfung fehlt" }
+          if (-not (Test-Path "$env:PUBLIC\Desktop\Focus Guard.lnk")) { throw "Desktop-Verknüpfung fehlt" }
+          $key = "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\FocusGuard"
+          $reg = Get-ItemProperty $key
+          "Apps-Eintrag: $($reg.DisplayName) $($reg.DisplayVersion) von $($reg.Publisher)"
+          $p = Start-Process -FilePath $exe -ArgumentList "--uninstall","--quiet","--purge" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Deinstallation fehlgeschlagen ($($p.ExitCode))" }
+          Start-Sleep -Seconds 6
+          if (Test-Path $key) { throw "Apps-Eintrag noch da" }
+          if (Test-Path "$env:ProgramFiles\Focus Guard") { throw "Programmordner noch da" }
+          if (Test-Path "$env:PUBLIC\Desktop\Focus Guard.lnk") { throw "Desktop-Verknüpfung noch da" }
+          "OK: Installieren + Deinstallieren"
+
       - uses: actions/upload-artifact@v4
         with:
           name: FocusGuard
@@ -67,5 +88,5 @@ jobs:
           if ($LASTEXITCODE -eq 0) {
             gh release upload $tag target/release/FocusGuard.exe --clobber
           } else {
-            gh release create $tag target/release/FocusGuard.exe --title "Focus Guard $ver" --notes "Einfach FocusGuard.exe herunterladen und starten. Windows fragt nach Admin-Rechten: Ja."
+            gh release create $tag target/release/FocusGuard.exe --title "Focus Guard $ver" --notes "FocusGuard.exe herunterladen und doppelklicken. Windows fragt nach Admin-Rechten: Ja. Focus Guard installiert sich dann selbst (Startmenü, Desktop, Einstellungen → Apps)."
           }

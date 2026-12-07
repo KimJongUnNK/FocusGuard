@@ -40,6 +40,21 @@ pub fn message_box(text: &str, error: bool) {
     }
 }
 
+/// Ja/Nein-Frage. Ohne Windows: immer Nein.
+pub fn ask(text: &str) -> bool {
+    #[cfg(windows)]
+    unsafe {
+        use windows::core::HSTRING;
+        use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, IDYES, MB_ICONQUESTION, MB_SETFOREGROUND, MB_YESNO};
+        MessageBoxW(None, &HSTRING::from(text), &HSTRING::from("Focus Guard"), MB_YESNO | MB_ICONQUESTION | MB_SETFOREGROUND) == IDYES
+    }
+    #[cfg(not(windows))]
+    {
+        eprintln!("{text} (nein)");
+        false
+    }
+}
+
 /// Anzahl der Bildschirme (für die rote Warnung auf jedem).
 pub fn monitor_count() -> usize {
     #[cfg(windows)]

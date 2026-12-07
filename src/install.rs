@@ -1,0 +1,317 @@
+//! Echte Windows-App: Die heruntergeladene exe installiert sich beim ersten Start selbst nach
+//! `C:\Programme\Focus Guard`, legt Startmenü- und Desktop-Verknüpfung an und trägt sich unter
+//! „Apps & Features“ ein (dort auch deinstallierbar). Danach läuft immer die installierte Kopie.
+
+use std::path::{Path, PathBuf};
+
+use anyhow::{Context, Result};
+
+pub const APP_NAME: &str = "Focus Guard";
+pub const EXE_NAME: &str = "FocusGuard.exe";
+/// Schlüssel unter HKLM\Software\Microsoft\Windows\CurrentVersion\Uninstall
+pub const UNINSTALL_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\FocusGuard";
+
+/// Was beim Start passieren soll.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Plan {
+    /// Läuft schon aus dem Installationsordner (oder portabel gewünscht).
+    RunHere,
+    /// Installierte Version ist gleich neu oder neuer: die starten.
+    LaunchInstalled,
+    /// Nicht oder älter installiert: diese exe hinkopieren, dann starten.
+    InstallThenLaunch,
+}
+
+fn same_path(a: &Path, b: &Path) -> bool {
+    let norm = |p: &Path| p.to_string_lossy().replace('/', "\\").trim_end_matches('\\').to_lowercase();
+    norm(a) == norm(b)
+}
+
+/// Entscheidung, rein aus Pfaden und Versionen (testbar).
+pub fn plan(current_exe: &Path, target: &Path, target_exists: bool, installed_version: Option<&str>, mine: &str) -> Plan {
+    if same_path(current_exe, target) {
+        return Plan::RunHere;
+    }
+    if !target_exists {
+        return Plan::InstallThenLaunch;
+    }
+    match installed_version {
+        Some(v) if !crate::update::is_newer(mine, v) => Plan::LaunchInstalled,
+        _ => Plan::InstallThenLaunch,
+    }
+}
+
+/// exe an ihren Platz bringen. Läuft dort gerade eine alte Version, wird sie wie beim Update
+/// umbenannt (Windows erlaubt das bei laufenden exe-Dateien) und beim nächsten Start aufgeräumt.
+pub fn place(data: &[u8], target: &Path) -> Result<()> {
+    if let Some(dir) = target.parent() {
+        std::fs::create_dir_all(dir).with_context(|| format!("{} nicht anlegbar", dir.display()))?;
+    }
+    if !target.exists() {
+        let tmp = target.with_file_name("FocusGuard.new.exe");
+        std::fs::write(&tmp, data).with_context(|| format!("{} nicht schreibbar", tmp.display()))?;
+        std::fs::rename(&tmp, target).context("exe nicht an ihren Platz verschiebbar")?;
+        return Ok(());
+    }
+    crate::update::swap_in(target, &target.with_file_name("FocusGuard.new.exe"), data, data.len() as u64)
+}
+
+/// Läuft gerade eine Fokus-Session? Dann wird nicht deinstalliert (sonst wäre das ein Notausgang ohne Hürde).
+pub fn session_running(data_dir: &Path, now: f64) -> bool {
+    std::fs::read(data_dir.join("session.json"))
+        .ok()
+        .and_then(|b| serde_json::from_slice::<crate::session::State>(&b).ok())
+        .is_some_and(|s| s.end > now)
+}
+
+#[cfg(windows)]
+pub use win::*;
+
+#[cfg(windows)]
+mod win {
+    use super::*;
+    use windows::core::{Interface, HSTRING, PCWSTR};
+    use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoTaskMemFree, IPersistFile, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED};
+    use windows::Win32::System::Registry::{
+        RegCloseKey, RegCreateKeyExW, RegDeleteTreeW, RegGetValueW, RegSetValueExW, HKEY, HKEY_LOCAL_MACHINE, KEY_WRITE,
+        REG_DWORD, REG_OPTION_NON_VOLATILE, REG_SZ, RRF_RT_REG_SZ,
+    };
+    use windows::Win32::UI::Shell::{
+        FOLDERID_CommonPrograms, FOLDERID_ProgramFiles, FOLDERID_PublicDesktop, IShellLinkW, SHGetKnownFolderPath, ShellLink,
+        KF_FLAG_DEFAULT,
+    };
+
+    fn known_folder(id: &windows::core::GUID) -> Option<PathBuf> {
+        unsafe {
+            let p = SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, None).ok()?;
+            let s = p.to_string().ok();
+            CoTaskMemFree(Some(p.0 as *const _));
+            s.map(PathBuf::from)
+        }
+    }
+
+    /// C:\Program Files\Focus Guard (deutsch angezeigt als „Programme“).
+    pub fn install_dir() -> PathBuf {
+        known_folder(&FOLDERID_ProgramFiles)
+            .or_else(|| std::env::var_os("ProgramW6432").map(PathBuf::from))
+            .or_else(|| std::env::var_os("ProgramFiles").map(PathBuf::from))
+            .unwrap_or_else(|| PathBuf::from(r"C:\Program Files"))
+            .join(APP_NAME)
+    }
+
+    pub fn installed_exe() -> PathBuf {
+        install_dir().join(EXE_NAME)
+    }
+
+    fn shortcut_paths() -> Vec<PathBuf> {
+        [&FOLDERID_CommonPrograms, &FOLDERID_PublicDesktop]
+            .into_iter()
+            .filter_map(known_folder)
+            .map(|d| d.join(format!("{APP_NAME}.lnk")))
+            .collect()
+    }
+
+    fn create_shortcut(lnk: &Path, target: &Path) -> Result<()> {
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+            let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
+            link.SetPath(&HSTRING::from(target.as_os_str()))?;
+            if let Some(dir) = target.parent() {
+                link.SetWorkingDirectory(&HSTRING::from(dir.as_os_str()))?;
+            }
+            link.SetIconLocation(&HSTRING::from(target.as_os_str()), 0)?;
+            link.SetDescription(&HSTRING::from("Handy weg, Seiten zu, lernen."))?;
+            let file: IPersistFile = link.cast()?;
+            if let Some(dir) = lnk.parent() {
+                let _ = std::fs::create_dir_all(dir);
+            }
+            file.Save(&HSTRING::from(lnk.as_os_str()), true)?;
+        }
+        Ok(())
+    }
+
+    fn wide(s: &str) -> Vec<u16> {
+        s.encode_utf16().chain(std::iter::once(0)).collect()
+    }
+
+    fn set_str(key: HKEY, name: &str, value: &str) -> Result<()> {
+        let data = wide(value);
+        let bytes = unsafe { std::slice::from_raw_parts(data.as_ptr() as *const u8, data.len() * 2) };
+        unsafe { RegSetValueExW(key, &HSTRING::from(name), None, REG_SZ, Some(bytes)) }.ok().context(format!("Registry: {name}"))
+    }
+
+    fn set_dword(key: HKEY, name: &str, value: u32) -> Result<()> {
+        unsafe { RegSetValueExW(key, &HSTRING::from(name), None, REG_DWORD, Some(&value.to_le_bytes())) }
+            .ok()
+            .context(format!("Registry: {name}"))
+    }
+
+    /// Eintrag unter „Apps & Features“ (Einstellungen → Apps), inkl. Deinstallieren-Knopf.
+    fn register(exe: &Path) -> Result<()> {
+        let dir = exe.parent().unwrap_or(exe);
+        let size_kb = std::fs::metadata(exe).map(|m| (m.len() / 1024) as u32).unwrap_or(0);
+        let mut key = HKEY::default();
+        unsafe {
+            RegCreateKeyExW(HKEY_LOCAL_MACHINE, &HSTRING::from(UNINSTALL_KEY), None, PCWSTR::null(), REG_OPTION_NON_VOLATILE, KEY_WRITE, None, &mut key, None)
+                .ok()
+                .context("Registry nicht beschreibbar")?;
+        }
+        let exe_s = exe.display().to_string();
+        let r = (|| {
+            set_str(key, "DisplayName", APP_NAME)?;
+            set_str(key, "DisplayVersion", env!("CARGO_PKG_VERSION"))?;
+            set_str(key, "Publisher", "Geek")?;
+            set_str(key, "DisplayIcon", &format!("{exe_s},0"))?;
+            set_str(key, "InstallLocation", &dir.display().to_string())?;
+            set_str(key, "UninstallString", &format!("\"{exe_s}\" --uninstall"))?;
+            set_str(key, "QuietUninstallString", &format!("\"{exe_s}\" --uninstall --quiet"))?;
+            set_str(key, "URLInfoAbout", &format!("https://github.com/{}", crate::update::REPO))?;
+            set_dword(key, "EstimatedSize", size_kb)?;
+            set_dword(key, "NoModify", 1)?;
+            set_dword(key, "NoRepair", 1)
+        })();
+        unsafe {
+            let _ = RegCloseKey(key);
+        }
+        r
+    }
+
+    /// Version laut „Apps & Features“-Eintrag.
+    pub fn installed_version() -> Option<String> {
+        let mut buf = [0u16; 64];
+        let mut len = (buf.len() * 2) as u32;
+        unsafe {
+            RegGetValueW(
+                HKEY_LOCAL_MACHINE,
+                &HSTRING::from(UNINSTALL_KEY),
+                &HSTRING::from("DisplayVersion"),
+                RRF_RT_REG_SZ,
+                None,
+                Some(buf.as_mut_ptr() as *mut _),
+                Some(&mut len),
+            )
+            .ok()
+            .ok()?;
+        }
+        let n = (len as usize / 2).saturating_sub(1);
+        Some(String::from_utf16_lossy(&buf[..n]))
+    }
+
+    /// Verknüpfungen + Eintrag anlegen bzw. auffrischen (nach Updates stimmt so auch die Version).
+    pub fn ensure_registered(exe: &Path) -> Result<()> {
+        for lnk in shortcut_paths() {
+            create_shortcut(&lnk, exe).with_context(|| format!("Verknüpfung {}", lnk.display()))?;
+        }
+        register(exe)
+    }
+
+    /// Diese exe installieren. Gibt den Pfad der installierten exe zurück.
+    pub fn install_self() -> Result<PathBuf> {
+        let me = std::env::current_exe().context("Pfad der exe unbekannt")?;
+        let target = installed_exe();
+        if !same_path(&me, &target) {
+            let data = std::fs::read(&me).context("eigene exe nicht lesbar")?;
+            place(&data, &target)?;
+        }
+        ensure_registered(&target)?;
+        Ok(target)
+    }
+
+    /// Alles entfernen, was die Installation angelegt hat. Der Ordner selbst wird gelöscht,
+    /// sobald dieser Prozess beendet ist (eine laufende exe kann sich nicht selbst löschen).
+    pub fn uninstall_files() -> Vec<String> {
+        let mut errors = Vec::new();
+        for lnk in shortcut_paths() {
+            if lnk.exists() {
+                if let Err(e) = std::fs::remove_file(&lnk) {
+                    errors.push(format!("{}: {e}", lnk.display()));
+                }
+            }
+        }
+        unsafe {
+            let r = RegDeleteTreeW(HKEY_LOCAL_MACHINE, &HSTRING::from(UNINSTALL_KEY));
+            if r.is_err() && r.0 != 2 {
+                errors.push(format!("Registry: Fehler {}", r.0));
+            }
+        }
+        let dir = install_dir();
+        if dir.exists() {
+            let temp = std::env::temp_dir();
+            // Alles außer der laufenden exe sofort löschen
+            if let Ok(rd) = std::fs::read_dir(&dir) {
+                for e in rd.flatten() {
+                    let _ = std::fs::remove_file(e.path());
+                }
+            }
+            // Die laufende exe kurz nach Prozessende per cmd löschen. raw_arg: Rust würde die
+            // Anführungszeichen sonst als \" maskieren, das versteht cmd nicht.
+            use std::os::windows::process::CommandExt;
+            let cmd = format!("/c ping -n 3 127.0.0.1 >nul & rmdir /s /q \"{}\"", dir.display());
+            if let Err(e) = crate::platform::quiet("cmd").raw_arg(&cmd).current_dir(temp).spawn() {
+                errors.push(format!("{}: {e}", dir.display()));
+            }
+            // Falls cmd das nicht schafft: spätestens beim nächsten Neustart weg
+            unsafe {
+                use windows::Win32::Storage::FileSystem::{MoveFileExW, MOVEFILE_DELAY_UNTIL_REBOOT};
+                let _ = MoveFileExW(&HSTRING::from(dir.join(EXE_NAME).as_os_str()), PCWSTR::null(), MOVEFILE_DELAY_UNTIL_REBOOT);
+                let _ = MoveFileExW(&HSTRING::from(dir.as_os_str()), PCWSTR::null(), MOVEFILE_DELAY_UNTIL_REBOOT);
+            }
+        }
+        errors
+    }
+}
+
+#[cfg(not(windows))]
+mod fallback {
+    use super::*;
+    pub fn install_self() -> Result<PathBuf> {
+        anyhow::bail!("Installation gibt es nur unter Windows")
+    }
+    pub fn uninstall_files() -> Vec<String> {
+        Vec::new()
+    }
+}
+#[cfg(not(windows))]
+pub use fallback::*;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn plan_decides_install_launch_or_run() {
+        let target = Path::new(r"C:\Program Files\Focus Guard\FocusGuard.exe");
+        let dl = Path::new(r"C:\Users\x\Downloads\FocusGuard.exe");
+        assert_eq!(plan(Path::new(r"c:\program files\focus guard\focusguard.exe"), target, true, Some("2.4.0"), "2.4.0"), Plan::RunHere);
+        assert_eq!(plan(dl, target, false, None, "2.4.0"), Plan::InstallThenLaunch);
+        assert_eq!(plan(dl, target, true, Some("2.3.1"), "2.4.0"), Plan::InstallThenLaunch);
+        assert_eq!(plan(dl, target, true, Some("2.4.0"), "2.4.0"), Plan::LaunchInstalled);
+        assert_eq!(plan(dl, target, true, Some("2.5.0"), "2.4.0"), Plan::LaunchInstalled);
+        assert_eq!(plan(dl, target, true, None, "2.4.0"), Plan::InstallThenLaunch);
+    }
+
+    #[test]
+    fn place_creates_and_replaces_exe() {
+        let dir = crate::testutil::TempDir::new();
+        let target = dir.path().join("Focus Guard").join(EXE_NAME);
+        let mut v1 = b"MZ".to_vec();
+        v1.resize(1024 * 1024 + 10, 1);
+        place(&v1, &target).unwrap();
+        assert_eq!(std::fs::read(&target).unwrap(), v1);
+        let mut v2 = b"MZ".to_vec();
+        v2.resize(1024 * 1024 + 20, 2);
+        place(&v2, &target).unwrap();
+        assert_eq!(std::fs::read(&target).unwrap(), v2);
+        assert!(!target.with_file_name("FocusGuard.new.exe").exists());
+    }
+
+    #[test]
+    fn running_session_blocks_uninstall() {
+        let dir = crate::testutil::TempDir::new();
+        assert!(!session_running(dir.path(), 100.0));
+        let s = crate::session::State { start: 0.0, end: 200.0, planned_min: 3, domains: vec![], phone_events: 0, false_alarms: 0 };
+        std::fs::write(dir.path().join("session.json"), serde_json::to_vec(&s).unwrap()).unwrap();
+        assert!(session_running(dir.path(), 100.0));
+        assert!(!session_running(dir.path(), 300.0));
+    }
+}

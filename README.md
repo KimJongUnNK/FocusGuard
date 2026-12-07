@@ -34,8 +34,14 @@ Alles bleibt auf deinem Laptop. Kamerabilder werden weder gespeichert noch irgen
 | „Der Computer wurde durch Windows geschützt“ | **Weitere Informationen** → **Trotzdem ausführen** | Die App ist neu und nicht kostenpflichtig signiert. Kommt nur beim ersten Mal. |
 | „Möchten Sie zulassen, dass diese App Änderungen vornimmt?“ | **Ja** | Ohne Admin-Rechte kann die App keine Seiten sperren. |
 
-Fertig. Kein Installer, nichts zum Entpacken, nichts Zusätzliches zu installieren.
-Tipp: Rechtsklick auf die Datei → **An Start anheften**, dann ist sie immer griffbereit.
+Fertig. Focus Guard installiert sich dabei selbst wie jede normale App:
+
+- Programm nach `C:\Programme\Focus Guard`
+- **Focus Guard** im Startmenü und auf dem Desktop
+- Eintrag unter **Einstellungen → Apps** (dort auch deinstallierbar)
+
+Die heruntergeladene Datei brauchst du danach nicht mehr, du kannst sie löschen. Ab jetzt startest du Focus Guard übers Startmenü
+oder den Desktop. Updates holt die App selbst (Knopf oben).
 
 ## So geht's
 
@@ -113,16 +119,25 @@ Und keine andere App (Zoom, Teams …) darf die Kamera gerade benutzen.
 </details>
 
 <details>
+<summary><b>„Focus Guard läuft bereits (schau im Tray nach)“</b></summary>
+
+Das ist die ganz alte Version (vor 2.0), die noch unsichtbar im Hintergrund läuft. Unten rechts auf den Pfeil **^** klicken,
+Rechtsklick aufs Focus-Guard-Symbol → **Beenden** (oder Task-Manager → FocusGuard → Task beenden). Danach die neue Version starten.
+</details>
+
+<details>
 <summary><b>Eine Seite ist nach dem Fokus immer noch gesperrt.</b></summary>
 
 Browser einmal neu laden oder neu starten. Hilft das nicht: Windows-Taste, `cmd` tippen, **Als Administrator ausführen**, dann
-`"%USERPROFILE%\Downloads\FocusGuard.exe" --cleanup` eingeben. Das entfernt jede Sperre sofort.
+`"C:\Program Files\Focus Guard\FocusGuard.exe" --cleanup` eingeben. Das entfernt jede Sperre sofort.
 </details>
 
 <details>
 <summary><b>Wie werde ich die App wieder los?</b></summary>
 
-`FocusGuard.exe --cleanup` ausführen (siehe oben), dann die Datei löschen. Einstellungen liegen in `%APPDATA%\FocusGuard`, den Ordner kannst du auch löschen.
+Wie jede App: **Einstellungen → Apps → Installierte Apps → Focus Guard → ⋯ → Deinstallieren**. Das entfernt Programm,
+Verknüpfungen, Seiten-Sperre und Zertifikat. Am Ende fragt Focus Guard, ob auch Statistik und Einstellungen weg sollen.
+Während einer laufenden Fokus-Session geht das nicht, sonst wäre es ein Notausgang ohne Hürde.
 </details>
 
 ---
@@ -194,6 +209,9 @@ Am Ende wird der Block byte-genau entfernt, der Rest der Datei bleibt unangetast
 ```
 FocusGuard.exe --selftest   Prüft Modelle, Sperre, Sperrseite inkl. TLS, Oberfläche. Ergebnis in selftest.log
 FocusGuard.exe --cleanup    Sperre + https-Zertifikat entfernen, Session löschen
+FocusGuard.exe --install    Nur installieren (Programme, Startmenü, Desktop, Apps-Liste), nicht starten
+FocusGuard.exe --uninstall  Alles entfernen (--quiet: ohne Fragen, --purge: auch Daten löschen)
+FocusGuard.exe --portable   Ohne Installation direkt starten (z. B. vom USB-Stick)
 FocusGuard.exe --version
 ```
 

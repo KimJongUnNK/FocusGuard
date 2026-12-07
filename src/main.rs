@@ -3,6 +3,9 @@
 //!   FocusGuard.exe              App starten (Windows fragt nach Admin-Rechten)
 //!   FocusGuard.exe --cleanup    Notfall: Seiten-Sperre + https-Zertifikat entfernen, Session löschen
 //!   FocusGuard.exe --selftest   Modelle, Sperre, Sperrseite, Oberfläche prüfen (schreibt selftest.log)
+//!   FocusGuard.exe --install    nur installieren (Programme, Startmenü, Desktop, Apps-Liste), nicht starten
+//!   FocusGuard.exe --uninstall  alles wieder entfernen (so ruft es auch Einstellungen → Apps auf); --quiet ohne Fragen
+//!   FocusGuard.exe --portable   ohne Installation direkt starten
 
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
@@ -63,6 +66,99 @@ fn cmd_cleanup() -> i32 {
     }
     platform::message_box(&msgs.join("\n"), !ok);
     if ok { 0 } else { 1 }
+}
+
+/// Die heruntergeladene exe installiert sich selbst und startet dann die installierte Kopie.
+/// None: hier weiterlaufen. Some(code): fertig, diese Instanz beenden.
+#[cfg(windows)]
+fn self_install(args: &[String]) -> Option<i32> {
+    use focus_guard::install::{self, Plan};
+    if args.iter().any(|a| a == "--portable") {
+        return None;
+    }
+    let me = std::env::current_exe().ok()?;
+    let target = install::installed_exe();
+    let launch = |exe: &std::path::Path| std::process::Command::new(exe).args(args).spawn().is_ok();
+    match install::plan(&me, &target, target.exists(), install::installed_version().as_deref(), env!("CARGO_PKG_VERSION")) {
+        Plan::RunHere => {
+            // Nach Updates Version im Apps-Eintrag auffrischen, fehlende Verknüpfungen wiederherstellen
+            let _ = install::ensure_registered(&me);
+            None
+        }
+        Plan::LaunchInstalled => launch(&target).then_some(0),
+        Plan::InstallThenLaunch => match install::install_self() {
+            Ok(exe) if launch(&exe) => Some(0),
+            Ok(_) => None,
+            Err(e) => {
+                platform::message_box(
+                    &format!("Installation fehlgeschlagen: {e:#}\n\nFocus Guard startet jetzt ohne Installation."),
+                    true,
+                );
+                None
+            }
+        },
+    }
+}
+
+#[cfg(not(windows))]
+fn self_install(_: &[String]) -> Option<i32> {
+    None
+}
+
+fn cmd_install() -> i32 {
+    match focus_guard::install::install_self() {
+        Ok(exe) => {
+            println!("Installiert: {}", exe.display());
+            0
+        }
+        Err(e) => {
+            eprintln!("Installation fehlgeschlagen: {e:#}");
+            1
+        }
+    }
+}
+
+fn cmd_uninstall(quiet: bool) -> i32 {
+    let say = |text: &str, error: bool| {
+        if quiet {
+            eprintln!("{text}");
+        } else {
+            platform::message_box(text, error);
+        }
+    };
+    let data = data_dir();
+    if focus_guard::install::session_running(&data, focus_guard::session::now()) {
+        say("Gerade läuft eine Fokus-Session. Deinstallieren geht erst, wenn sie vorbei ist.", true);
+        return 1;
+    }
+    let lock_file = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(data.join("app.lock"));
+    if let Ok(f) = lock_file {
+        let mut lock = fd_lock::RwLock::new(f);
+        if lock.try_write().is_err() {
+            say("Focus Guard läuft noch. Bitte erst das Fenster schließen, dann nochmal deinstallieren.", true);
+            return 1;
+        }
+    }
+    // Sperre, Zertifikat und Verknüpfungen weg; Programmordner verschwindet, sobald dieser Prozess endet
+    let _ = HostsBlocker::system().unblock();
+    let hp = HttpsPage::system();
+    if hp.meta().is_some() {
+        let _ = hp.teardown();
+    }
+    let errors = focus_guard::install::uninstall_files();
+    let purge = args_has("--purge") || (!quiet && platform::ask("Focus Guard ist entfernt.\n\nStatistik, Einstellungen und gelernte Fehlalarme auch löschen?"));
+    if purge {
+        let _ = std::fs::remove_dir_all(&data);
+    }
+    if !errors.is_empty() {
+        say(&format!("Nicht alles ließ sich entfernen:\n{}", errors.join("\n")), true);
+        return 1;
+    }
+    0
+}
+
+fn args_has(flag: &str) -> bool {
+    std::env::args().any(|a| a == flag)
 }
 
 fn icon() -> Option<eframe::egui::IconData> {
@@ -163,9 +259,15 @@ fn main() {
         cmd_selftest()
     } else if args.iter().any(|a| a == "--cleanup") {
         cmd_cleanup()
+    } else if args.iter().any(|a| a == "--uninstall") {
+        cmd_uninstall(args.iter().any(|a| a == "--quiet"))
+    } else if args.iter().any(|a| a == "--install") {
+        cmd_install()
     } else if args.iter().any(|a| a == "--version") {
         println!("Focus Guard {}", env!("CARGO_PKG_VERSION"));
         0
+    } else if let Some(code) = self_install(&args) {
+        code
     } else {
         let r = std::panic::catch_unwind(run_app);
         match r {

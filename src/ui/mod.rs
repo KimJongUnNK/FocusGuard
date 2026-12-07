@@ -47,11 +47,29 @@ pub struct FocusApp {
     update_manual: bool,
     /// Update installiert: Schließen ist erlaubt, auch mitten im Fokus (die neue Version macht weiter)
     updating: bool,
+    /// Symbol unten rechts in der Taskleiste (nur Windows)
+    tray: Option<crate::tray::Tray>,
+    /// Fenster ist ins Tray versteckt
+    hidden: bool,
+    /// "Beenden" im Tray gewählt
+    quitting: bool,
+    tray_hint_shown: bool,
 }
+
+// Befehle im Tray-Menü
+const T_SHOW: u32 = 1;
+const T_START: u32 = 2;
+const T_PAUSE: u32 = 3;
+const T_STATS: u32 = 4;
+const T_SITES: u32 = 5;
+const T_UPDATE: u32 = 6;
+const T_QUIT: u32 = 7;
 
 impl FocusApp {
     pub fn new(cc: &eframe::CreationContext<'_>, ctl: Controller, monitors: usize) -> Self {
-        let app = Self::create(&cc.egui_ctx, ctl, monitors);
+        let mut app = Self::create(&cc.egui_ctx, ctl, monitors);
+        let c = cc.egui_ctx.clone();
+        app.tray = crate::tray::Tray::new(Arc::new(move || c.request_repaint()));
         // Nur in der echten App: nach Updates schauen (Selbsttest und Tests bleiben offline)
         crate::update::cleanup_old();
         let ctx = cc.egui_ctx.clone();
@@ -80,6 +98,10 @@ impl FocusApp {
             finished_shown: false,
             update_manual: false,
             updating: false,
+            tray: None,
+            hidden: false,
+            quitting: false,
+            tray_hint_shown: false,
         }
     }
 
@@ -514,6 +536,113 @@ impl FocusApp {
     pub fn step(&mut self, up: bool) {
         self.set_minutes(step_minutes(self.minutes, up));
     }
+    fn show_window(&mut self, ctx: &egui::Context) {
+        self.hidden = false;
+        ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+        ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+        ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+    }
+
+    /// Tray-Menü aktuell halten und Klicks ausführen.
+    fn tray_ui(&mut self, ctx: &egui::Context) {
+        use crate::tray::{Event, Item};
+        let Some(tray) = &self.tray else { return };
+        let events = tray.poll();
+        let ver = crate::update::current_version();
+        let rem = fmt_clock(self.ctl.session.remaining());
+        let status = if self.ctl.paused() {
+            format!("Pause · noch {rem}")
+        } else if self.ctl.active() {
+            format!("Fokus läuft · noch {rem}")
+        } else if self.ctl.starting() {
+            "Kamera-Check …".to_string()
+        } else {
+            "Bereit".to_string()
+        };
+        let busy = self.ctl.active() || self.ctl.starting();
+        let available = match &*self.update.lock().unwrap_or_else(|p| p.into_inner()) {
+            crate::update::State::Available(r) => Some(r.version.clone()),
+            _ => None,
+        };
+        let mut items = vec![Item::Header(format!("Focus Guard {ver} · {status}")), Item::Sep, Item::Action(T_SHOW, "Fenster öffnen".into(), true)];
+        if self.ctl.active() {
+            let t = if self.ctl.paused() { "Weiter lernen" } else { "Pause (Klo, Wasser holen)" };
+            items.push(Item::Action(T_PAUSE, t.into(), true));
+        } else {
+            items.push(Item::Action(T_START, format!("Fokus starten ({})", fmt_minutes(self.minutes)), !self.ctl.starting()));
+        }
+        items.push(Item::Action(T_STATS, "Statistik …".into(), true));
+        items.push(Item::Action(T_SITES, "Gesperrte Seiten & Apps …".into(), true));
+        items.push(Item::Sep);
+        items.push(match &available {
+            Some(v) => Item::Action(T_UPDATE, format!("Update auf {v} installieren"), true),
+            None => Item::Action(T_UPDATE, "Nach Updates suchen".into(), true),
+        });
+        items.push(Item::Sep);
+        items.push(if busy {
+            Item::Action(T_QUIT, "Beenden geht erst nach dem Fokus".into(), false)
+        } else {
+            Item::Action(T_QUIT, "Focus Guard beenden".into(), true)
+        });
+        tray.set(&format!("Focus Guard · {status}"), items);
+        if self.ctl.active() || self.hidden {
+            ctx.request_repaint_after(Duration::from_secs(1)); // Tooltip-Restzeit aktuell halten
+        }
+
+        let wake = {
+            let c = ctx.clone();
+            Arc::new(move || c.request_repaint()) as Arc<dyn Fn() + Send + Sync>
+        };
+        for ev in events {
+            match ev {
+                Event::Show | Event::Cmd(T_SHOW) => self.show_window(ctx),
+                Event::Cmd(T_START) => {
+                    self.show_window(ctx);
+                    self.play();
+                }
+                Event::Cmd(T_PAUSE) => {
+                    if self.ctl.paused() {
+                        self.ctl.resume();
+                    } else {
+                        self.ctl.pause();
+                    }
+                }
+                Event::Cmd(T_STATS) => {
+                    self.show_window(ctx);
+                    if self.dialogs.is_empty() {
+                        self.open_stats();
+                    }
+                }
+                Event::Cmd(T_SITES) => {
+                    self.show_window(ctx);
+                    if self.dialogs.is_empty() {
+                        self.open_sites();
+                    }
+                }
+                Event::Cmd(T_UPDATE) => {
+                    self.show_window(ctx);
+                    match &available {
+                        Some(_) => {
+                            let st = self.update.lock().unwrap_or_else(|p| p.into_inner()).clone();
+                            if let crate::update::State::Available(r) = st {
+                                crate::update::install_in_background(r, self.update.clone(), wake.clone());
+                            }
+                        }
+                        None => {
+                            self.update_manual = true;
+                            crate::update::check_in_background(self.update.clone(), wake.clone());
+                        }
+                    }
+                }
+                Event::Cmd(T_QUIT) if !busy => {
+                    self.quitting = true;
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                }
+                _ => {}
+            }
+        }
+    }
+
     pub fn open_sites(&mut self) {
         self.dialogs.push_back(Dialog::Sites(Sites::new(&self.ctl.settings.blocklist, &self.ctl.settings.app_blocklist, self.ctl.active())));
     }
@@ -560,6 +689,9 @@ impl FocusApp {
             ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
         }
         self.was_violating = violating;
+        if self.ctl.finished.is_some() && !self.finished_shown && self.hidden {
+            self.show_window(ctx);
+        }
         if self.ctl.finished.is_some() && !self.finished_shown {
             // Fokus vorbei: Fenster hochholen, damit die Fertig-Meldung sicher erscheint
             ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
@@ -571,9 +703,23 @@ impl FocusApp {
             ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaintWhileHidden);
             ctx.request_repaint_after(Duration::from_millis(250));
         }
-        // Schließen während des Fokus: nur minimieren
+        self.tray_ui(ctx);
+        // Schließen: mit Tray ins Tray verstecken (läuft weiter), ohne Tray im Fokus nur minimieren
         if ctx.input(|i| i.viewport().close_requested()) {
-            if (self.ctl.active() || self.ctl.starting()) && !self.updating {
+            if self.tray.is_some() && !self.quitting && !self.updating {
+                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+                ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+                self.hidden = true;
+                if !self.tray_hint_shown {
+                    self.tray_hint_shown = true;
+                    if let Some(t) = &self.tray {
+                        t.notify(
+                            "Focus Guard läuft im Hintergrund",
+                            "Unten rechts im Tray: Klick öffnet, Rechtsklick für Menü. Beenden geht auch dort.",
+                        );
+                    }
+                }
+            } else if (self.ctl.active() || self.ctl.starting()) && !self.updating && !self.quitting {
                 ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
                 ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
                 self.ctl.notices.push(Notice::Info(

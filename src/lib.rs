@@ -16,6 +16,7 @@ pub mod selftest;
 pub mod session;
 pub mod stats;
 pub mod timefmt;
+pub mod tray;
 pub mod tracker;
 pub mod learn;
 pub mod ui;

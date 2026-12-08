@@ -284,7 +284,8 @@ mod tests {
         let t = Tray::new(Arc::new(move || {
             w2.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         }));
-        assert!(t.is_none(), "auf Linux gibt es kein Tray");
+        // Windows/Mac: echtes Symbol, Linux: keins. Die Warteschlange funktioniert in beiden Fällen.
+        assert_eq!(t.is_some(), cfg!(any(windows, target_os = "macos")));
         push(Event::Cmd(7));
         push(Event::Show);
         assert_eq!(woke.load(std::sync::atomic::Ordering::SeqCst), 2);

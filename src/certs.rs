@@ -4,7 +4,8 @@
 //!  * Eine eigene Mini-CA mit *Name Constraint*: Sie darf AUSSCHLIESSLICH Zertifikate für die Domains der
 //!    Blockliste ausstellen. Für google.com, die Bank oder sonst etwas ist sie wertlos.
 //!  * Der CA-Schlüssel existiert nur im Speicher und wird nach dem Ausstellen verworfen.
-//!  * Installiert/entfernt wird per Windows-eigenem `certutil`, nur nach Zustimmung.
+//!  * Installiert/entfernt wird per Windows-eigenem `certutil` bzw. Mac-eigenem `security`
+//!    (Anmelde-Schlüsselbund, macOS fragt dabei nach dem Passwort), nur nach Zustimmung.
 //!  * Entfernt wird über den SHA-1-Fingerabdruck der eigenen CA, nie über einen Namen.
 
 use std::path::{Path, PathBuf};
@@ -169,6 +170,60 @@ impl CertStore for WindowsStore {
     }
 }
 
+// ---------- Mac-Schlüsselbund ----------
+
+/// Mac: Anmelde-Schlüsselbund des Benutzers, Vertrauen nur als Root für SSL. Safari, Chrome, Brave und
+/// Edge lesen es dort. `security` zeigt dafür die macOS-Passwortabfrage (einmal pro Zertifikat).
+pub struct MacStore;
+
+fn security(args: &[&str]) -> Result<(bool, String), String> {
+    let out = std::process::Command::new("/usr/bin/security")
+        .args(args)
+        .output()
+        .map_err(|e| format!("security nicht ausführbar: {e}"))?;
+    let mut text = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+    if !err.is_empty() {
+        text = if text.is_empty() { err } else { format!("{text}\n{err}") };
+    }
+    let tail: String = text.chars().rev().take(400).collect::<Vec<_>>().into_iter().rev().collect();
+    Ok((out.status.success(), tail))
+}
+
+/// SHA-1-Fingerabdrücke aus `security find-certificate -Z` ("SHA-1 hash: ABCD...").
+pub fn parse_sha1_hashes(text: &str) -> Vec<String> {
+    text.lines()
+        .filter_map(|l| l.trim().strip_prefix("SHA-1 hash:"))
+        .map(|h| h.trim().to_uppercase())
+        .collect()
+}
+
+impl CertStore for MacStore {
+    fn install(&self, ca_cer: &Path) -> Result<(), String> {
+        let p = ca_cer.to_string_lossy();
+        match security(&["add-trusted-cert", "-r", "trustRoot", "-p", "ssl", &p])? {
+            (true, _) => Ok(()),
+            (false, t) if t.contains("-128") || t.to_lowercase().contains("cancel") => {
+                Err("Abgebrochen. Ohne Passwort zeigt der Browser bei https nur \"offline\". Gesperrt ist es trotzdem.".into())
+            }
+            (false, t) => Err(format!("Zertifikat konnte nicht in den Schlüsselbund:\n{t}")),
+        }
+    }
+    fn remove(&self, thumbprint: &str) -> Result<(), String> {
+        // -t: auch die Vertrauenseinstellung löschen
+        let (ok, t) = security(&["delete-certificate", "-Z", thumbprint, "-t"])?;
+        if !ok && self.contains(thumbprint) {
+            return Err(format!("Zertifikat konnte nicht entfernt werden:\n{t}"));
+        }
+        Ok(())
+    }
+    fn contains(&self, thumbprint: &str) -> bool {
+        security(&["find-certificate", "-a", "-Z", "-c", CA_CN])
+            .map(|(_, t)| parse_sha1_hashes(&t).iter().any(|h| h == &thumbprint.to_uppercase()))
+            .unwrap_or(false)
+    }
+}
+
 /// Verwaltet Zertifikat-Dateien + Installation.
 pub struct HttpsPage {
     pub dir: PathBuf,
@@ -181,7 +236,11 @@ impl HttpsPage {
     }
 
     pub fn system() -> Self {
-        Self::new(&crate::paths::data_dir(), Arc::new(WindowsStore))
+        if cfg!(target_os = "macos") {
+            Self::new(&crate::paths::data_dir(), Arc::new(MacStore))
+        } else {
+            Self::new(&crate::paths::data_dir(), Arc::new(WindowsStore))
+        }
     }
 
     pub fn meta(&self) -> Option<Meta> {
@@ -236,7 +295,7 @@ impl HttpsPage {
         };
         match fetch_tls(port, &format!("www.{first}"), root_der) {
             Ok(body) if body.to_uppercase().contains("WEITER LERNEN") => {
-                (true, "Windows vertraut dem Zertifikat. Die Sperrseite erscheint auch bei https.".into())
+                (true, format!("{} vertraut dem Zertifikat. Die Sperrseite erscheint auch bei https.", if cfg!(target_os = "macos") { "Der Mac" } else { "Windows" }))
             }
             Ok(_) => (false, "Verbindung klappt, aber die Sperrseite kam nicht an.".into()),
             Err(e) => (false, e),
@@ -285,7 +344,7 @@ pub(crate) fn fetch_tls(port: u16, host: &str, root_der: Option<&[u8]>) -> Resul
     let map = |e: std::io::Error| {
         let m = e.to_string();
         if m.contains("certificate") || m.contains("Certificate") {
-            format!("Windows vertraut dem Zertifikat nicht ({m}).")
+            format!("{} vertraut dem Zertifikat nicht ({m}).", if cfg!(target_os = "macos") { "Der Mac" } else { "Windows" })
         } else {
             format!("Test fehlgeschlagen: {m}")
         }
@@ -397,6 +456,12 @@ mod tests {
         );
         let body = fetch_tls(ok_srv.https_port.unwrap(), "m.instagram.com", Some(&ca)).unwrap();
         assert!(body.contains("200 OK"));
+    }
+
+    #[test]
+    fn mac_keychain_hashes_are_read() {
+        let out = "SHA-256 hash: 00\nSHA-1 hash: ab12CD\nkeychain: \"/x\"\n  SHA-1 hash: FFEE\n";
+        assert_eq!(parse_sha1_hashes(out), vec!["AB12CD".to_string(), "FFEE".to_string()]);
     }
 
     #[test]

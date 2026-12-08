@@ -293,7 +293,13 @@ impl Controller {
         }
         if self.https_job.as_ref().is_some_and(|h| h.is_finished()) {
             match self.https_job.take().unwrap().join() {
-                Ok(Ok(msg)) => self.info("https-Sperrseite", msg),
+                Ok(Ok(msg)) => {
+                    self.info("https-Sperrseite", msg);
+                    // Läuft ein Fokus, die Sperrseite gleich mit dem neuen Zertifikat neu starten
+                    if self.active() && self.settings.https_page {
+                        self.start_blockpage();
+                    }
+                }
                 Ok(Err(e)) => self.error("https-Sperrseite", e),
                 Err(_) => self.error("https-Sperrseite", "Einrichtung abgestürzt."),
             }

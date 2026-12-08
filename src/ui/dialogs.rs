@@ -11,7 +11,8 @@ pub const MIN_REASON: usize = 10;
 pub const COUNTDOWN_S: f32 = 30.0;
 
 pub const HTTPS_CONSENT: &str = "Damit auf https-Seiten (YouTube, Instagram, ...) \"NEIN, NOCH NICHT! WEITER LERNEN!\" \
-erscheint, installiert Focus Guard ein Zertifikat in Windows.\n\n\
+erscheint, installiert Focus Guard ein Zertifikat (Windows: Zertifikatsspeicher, Mac: Schlüsselbund, \
+der Mac fragt dabei einmal nach deinem Passwort).\n\n\
 •  Es gilt NUR für die Seiten aus deiner Liste. Für alles andere (Banking, Google, ...) ist es wertlos.\n\
 •  Der Schlüssel der Zertifikatsstelle wird gleich nach dem Ausstellen gelöscht.\n\
 •  Du kannst es unter \"Gesperrt\" jederzeit wieder entfernen.\n\n\
@@ -225,7 +226,7 @@ impl Sites {
         super::widgets::rule(ui, 2.0);
         match https {
             HttpsState::Unsupported => {
-                ui.label("Sperrseite bei https: nur unter Windows. Bei http erscheint sie immer.");
+                ui.label("Sperrseite bei https: nur unter Windows und macOS. Bei http erscheint sie immer.");
             }
             HttpsState::Busy => {
                 ui.horizontal(|ui| {
@@ -249,7 +250,8 @@ impl Sites {
                     "Sperrseite bei https: NICHT eingerichtet. Bei YouTube & Co. zeigt der Browser dann nur \
                      \"Verbindung abgelehnt\" statt der Nachricht. Gesperrt ist es trotzdem.",
                 );
-                if ghost_button(ui, "Für https einrichten", !self.readonly).clicked() {
+                // auch im Fokus erlaubt: macht die Sperre nur sichtbarer, nie schwächer
+                if ghost_button(ui, "Für https einrichten", true).clicked() {
                     if let Some(d) = self.domains() {
                         act = SitesAction::HttpsOn(d);
                     }

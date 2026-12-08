@@ -67,6 +67,9 @@ Das ist nur einmal nötig. Updates holt Focus Guard danach selbst, ohne Warnung.
 **Beim ersten Play** fragt Focus Guard einmal nach deinem **Mac-Passwort**: Eine Mac-App darf Seiten nicht einfach so sperren, dafür richtet
 Focus Guard einen kleinen Helfer ein. Danach nie wieder. Und macOS fragt, ob Focus Guard die **Kamera** benutzen darf: **Erlauben**.
 
+Für YouTube & Co. (https) bietet Focus Guard beim ersten Play an, die Sperrseite einzurichten: **Einrichten** → Mac-Passwort.
+Sonst zeigt der Browser bei gesperrten Seiten nur „offline“ (gesperrt ist es trotzdem). Nachholen: **Gesperrt: …** → **Für https einrichten**.
+
 Focus Guard sitzt dann oben rechts in der **Menüleiste** (Ring-Symbol, im Fokus mit Restzeit daneben). Klick drauf: Fenster, Fokus,
 Pause, Statistik, Updates, Beenden und Deinstallieren.
 

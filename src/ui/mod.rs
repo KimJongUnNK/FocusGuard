@@ -99,7 +99,7 @@ impl FocusApp {
             scroll_acc: 0.0,
             swallow_keys: false,
             was_violating: false,
-            https_supported: cfg!(windows),
+            https_supported: cfg!(any(windows, target_os = "macos")),
             update: Arc::new(std::sync::Mutex::new(crate::update::State::Idle)),
             finished_shown: false,
             update_manual: false,

@@ -47,6 +47,10 @@ block2 = "0.6"
 tray-icon = { version = "0.22", default-features = false }
 libc = "0.2"
 
+[dev-dependencies]
+# nur für examples/pack_models.rs (Modelle verkleinern)
+prost = "0.14"
+
 [build-dependencies]
 winresource = "0.1"
 

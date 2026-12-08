@@ -77,7 +77,8 @@ jobs:
           path: target/release/FocusGuard.exe
 
   mac:
-    runs-on: macos-latest
+    # Intel-Mac: GitHubs Apple-Silicon-Macs sind oft ausgebucht; gebaut wird trotzdem für beide (Universal)
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
 

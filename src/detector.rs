@@ -11,13 +11,13 @@
 use anyhow::{Context, Result};
 use tract_onnx::prelude::*;
 
-// Gewichte als float16 (tools/pack_models.py … f16): 20 statt 40 MB in der exe, Ergebnisse identisch
+// Gewichte als float16 (examples/pack_models.rs … f16): 20 statt 40 MB in der exe, Ergebnisse identisch
 pub const YOLOX_ONNX: &[u8] = include_bytes!("../models/object_detection_yolox_2022nov.f16.onnx");
 pub const PALM_ONNX: &[u8] = include_bytes!("../models/palm_detection_mediapipe_2023feb.f16.onnx");
 
 const SCALE_SUFFIX: &str = "__fgscale";
 
-/// Gepackte int8-Gewichte zurück in float32 (Gegenstück zu tools/pack_models.py).
+/// Gepackte int8-Gewichte zurück in float32 (Gegenstück zu examples/pack_models.rs).
 fn unpack(proto: &mut tract_onnx::pb::ModelProto) -> Result<()> {
     use tract_onnx::pb::tensor_proto::DataType;
     let Some(g) = proto.graph.as_mut() else { return Ok(()) };

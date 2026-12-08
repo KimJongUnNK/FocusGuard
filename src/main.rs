@@ -172,6 +172,34 @@ fn cmd_uninstall(quiet: bool) -> i32 {
     0
 }
 
+/// Mac-Helfer (läuft über sudo als root): nur Focus-Guard-Block in /etc/hosts setzen oder entfernen.
+#[cfg(target_os = "macos")]
+fn cmd_hosts_helper(args: &[String]) -> i32 {
+    if !focus_guard::macos::is_root() {
+        eprintln!("Nur als Helfer (root) erlaubt.");
+        return 2;
+    }
+    let blocker = HostsBlocker::direct_system();
+    let r = if args.first().map(String::as_str) == Some("--hosts-unblock") {
+        blocker.unblock().map(|_| ())
+    } else {
+        // Domains selbst prüfen: der Helfer vertraut dem Aufrufer nicht
+        let list = focus_guard::config::normalize_blocklist(&args[1..]);
+        if list.is_empty() {
+            eprintln!("Keine gültigen Domains.");
+            return 2;
+        }
+        blocker.block(&list).map(|_| ())
+    };
+    match r {
+        Ok(()) => 0,
+        Err(e) => {
+            eprintln!("{}", e.0);
+            1
+        }
+    }
+}
+
 fn args_has(flag: &str) -> bool {
     std::env::args().any(|a| a == flag)
 }
@@ -280,6 +308,18 @@ fn main() {
         eprintln!("{info}");
     }));
     let args: Vec<String> = std::env::args().skip(1).collect();
+    #[cfg(target_os = "macos")]
+    if matches!(args.first().map(String::as_str), Some("--hosts-block" | "--hosts-unblock")) {
+        std::process::exit(cmd_hosts_helper(&args));
+    }
+    #[cfg(target_os = "macos")]
+    if args.first().map(String::as_str) == Some("--mac-setup-script") {
+        match focus_guard::macos::current_setup_script() {
+            Ok(s) => println!("{s}"),
+            Err(e) => eprintln!("{e}"),
+        }
+        std::process::exit(0);
+    }
     let code = if args.iter().any(|a| a == "--selftest") {
         cmd_selftest()
     } else if args.iter().any(|a| a == "--cleanup") {
@@ -303,7 +343,7 @@ fn main() {
                 // App-Sperre laufen ohne Klick weiter. --updated wartet, bis diese Instanz ihre Sperre freigibt.
                 let running = focus_guard::install::session_running(&data_dir(), focus_guard::session::now());
                 let restarted = running
-                    && std::env::current_exe().is_ok_and(|exe| std::process::Command::new(exe).arg("--updated").spawn().is_ok());
+                    && std::env::current_exe().is_ok_and(|exe| focus_guard::update::relaunch(&exe).is_ok());
                 if !restarted {
                     platform::message_box(
                         &format!(

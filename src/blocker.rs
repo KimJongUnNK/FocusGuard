@@ -34,6 +34,9 @@ const BOM: &[u8] = b"\xEF\xBB\xBF";
 pub struct HostsBlocker {
     pub path: PathBuf,
     flush_dns: bool,
+    /// Mac: schreiben über den Admin-Helfer (die App selbst darf /etc/hosts nicht ändern)
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    via_helper: bool,
 }
 
 struct Content {
@@ -45,12 +48,17 @@ struct Content {
 impl HostsBlocker {
     /// Echte System-Hosts-Datei (mit DNS-Flush).
     pub fn system() -> Self {
-        HostsBlocker { path: default_hosts_path(), flush_dns: true }
+        HostsBlocker { path: default_hosts_path(), flush_dns: true, via_helper: cfg!(target_os = "macos") }
+    }
+
+    /// Im Helfer-Prozess (Mac, läuft als root): schreibt die echte Datei selbst.
+    pub fn direct_system() -> Self {
+        HostsBlocker { path: default_hosts_path(), flush_dns: true, via_helper: false }
     }
 
     /// Beliebige Datei, ohne DNS-Flush (Tests, Selbsttest).
     pub fn at(path: impl AsRef<Path>) -> Self {
-        HostsBlocker { path: path.as_ref().to_path_buf(), flush_dns: false }
+        HostsBlocker { path: path.as_ref().to_path_buf(), flush_dns: false, via_helper: false }
     }
 
     fn read(&self) -> Result<Content, BlockerError> {
@@ -126,6 +134,10 @@ impl HostsBlocker {
 
     /// Prüft Schreibrechte, ohne etwas zu ändern (öffnet die Datei zum Anhängen).
     pub fn can_write(&self) -> bool {
+        #[cfg(target_os = "macos")]
+        if self.via_helper {
+            return crate::macos::helper_ready();
+        }
         if self.path.exists() {
             std::fs::OpenOptions::new().append(true).open(&self.path).is_ok()
         } else {
@@ -142,6 +154,13 @@ impl HostsBlocker {
         let hosts = expand_all(domains);
         if hosts.is_empty() {
             return Err(BlockerError("Die Liste der gesperrten Seiten ist leer.".into()));
+        }
+        #[cfg(target_os = "macos")]
+        if self.via_helper {
+            let mut args = vec!["--hosts-block".to_string()];
+            args.extend(domains.iter().map(|d| d.as_ref().to_string()));
+            crate::macos::run_helper(&args).map_err(BlockerError)?;
+            return Ok(hosts);
         }
         let c = self.read()?;
         let nl = if c.text.contains("\r\n") {
@@ -178,6 +197,11 @@ impl HostsBlocker {
         let c = self.read()?;
         if !c.text.contains(BEGIN) {
             return Ok(false);
+        }
+        #[cfg(target_os = "macos")]
+        if self.via_helper {
+            crate::macos::run_helper(&["--hosts-unblock".to_string()]).map_err(BlockerError)?;
+            return Ok(true);
         }
         let nl = if c.text.contains("\r\n") { "\r\n" } else { "\n" };
         let lines = Self::strip_block(&Self::split_lines(&c.text));

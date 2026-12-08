@@ -60,6 +60,73 @@ fn wav(rate: u32, pcm: &[u8]) -> Vec<u8> {
 #[derive(Default)]
 pub struct Alarm {
     pub playing: bool,
+    #[cfg(target_os = "macos")]
+    mac: mac::Player,
+}
+
+/// Mac: `afplay` spielt die WAV-Datei (folgt der Systemlautstärke, stumm = still). Für die Dauerschleife
+/// startet ein Thread afplay immer wieder, bis `stop`.
+#[cfg(target_os = "macos")]
+mod mac {
+    use std::process::{Child, Command};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Arc, Mutex};
+
+    #[derive(Default)]
+    pub struct Player {
+        run: Arc<AtomicBool>,
+        child: Arc<Mutex<Option<Child>>>,
+    }
+
+    fn file(name: &str, data: &[u8]) -> Option<std::path::PathBuf> {
+        let p = crate::paths::data_dir().join(name);
+        if std::fs::metadata(&p).map(|m| m.len() as usize).ok() != Some(data.len()) {
+            std::fs::write(&p, data).ok()?;
+        }
+        Some(p)
+    }
+
+    impl Player {
+        pub fn play(&mut self, name: &str, data: &'static [u8], looped: bool) {
+            self.stop();
+            let Some(path) = file(name, data) else { return };
+            let run = Arc::new(AtomicBool::new(true));
+            self.run = run.clone();
+            let child = self.child.clone();
+            std::thread::spawn(move || {
+                while run.load(Ordering::SeqCst) {
+                    let Ok(c) = Command::new("/usr/bin/afplay").arg(&path).spawn() else { return };
+                    if let Ok(mut g) = child.lock() {
+                        *g = Some(c);
+                    }
+                    // warten, bis der Ton durch ist (oder stop() ihn beendet)
+                    loop {
+                        let done = child
+                            .lock()
+                            .map(|mut g| g.as_mut().is_none_or(|c| c.try_wait().map(|s| s.is_some()).unwrap_or(true)))
+                            .unwrap_or(true);
+                        if done {
+                            break;
+                        }
+                        std::thread::sleep(std::time::Duration::from_millis(50));
+                    }
+                    if !looped {
+                        break;
+                    }
+                }
+            });
+        }
+
+        pub fn stop(&mut self) {
+            self.run.store(false, Ordering::SeqCst);
+            if let Ok(mut g) = self.child.lock() {
+                if let Some(mut c) = g.take() {
+                    let _ = c.kill();
+                    let _ = c.wait();
+                }
+            }
+        }
+    }
 }
 
 impl Alarm {
@@ -75,6 +142,8 @@ impl Alarm {
             // SND_MEMORY: Zeiger auf die WAV-Daten statt Dateiname. Die Daten leben bis Programmende (static).
             let _ = PlaySoundW(PCWSTR(siren_wav().as_ptr() as *const u16), None, SND_MEMORY | SND_ASYNC | SND_LOOP | SND_NODEFAULT);
         }
+        #[cfg(target_os = "macos")]
+        self.mac.play("siren.wav", siren_wav(), true);
     }
 
     /// Einmaliger Fertig-Ton (nicht in Schleife). Folgt der Windows-Lautstärke, stumm = still.
@@ -86,6 +155,8 @@ impl Alarm {
             use windows::Win32::Media::Audio::{PlaySoundW, SND_ASYNC, SND_MEMORY, SND_NODEFAULT};
             let _ = PlaySoundW(PCWSTR(chime_wav().as_ptr() as *const u16), None, SND_MEMORY | SND_ASYNC | SND_NODEFAULT);
         }
+        #[cfg(target_os = "macos")]
+        self.mac.play("chime.wav", chime_wav(), false);
     }
 
     pub fn stop(&mut self) {
@@ -99,6 +170,8 @@ impl Alarm {
             use windows::Win32::Media::Audio::{PlaySoundW, SND_PURGE};
             let _ = PlaySoundW(PCWSTR::null(), None, SND_PURGE);
         }
+        #[cfg(target_os = "macos")]
+        self.mac.stop();
     }
 }
 

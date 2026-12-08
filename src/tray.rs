@@ -54,6 +54,8 @@ fn push(ev: Event) {
 pub struct Tray {
     #[cfg(windows)]
     hwnd: windows::Win32::Foundation::HWND,
+    #[cfg(target_os = "macos")]
+    mac: mac::MacTray,
 }
 
 impl Tray {
@@ -64,12 +66,18 @@ impl Tray {
         {
             win::create().map(|hwnd| Tray { hwnd })
         }
-        #[cfg(not(windows))]
+        #[cfg(target_os = "macos")]
+        {
+            mac::MacTray::new().map(|mac| Tray { mac })
+        }
+        #[cfg(not(any(windows, target_os = "macos")))]
         None
     }
 
     /// Menü und Tooltip setzen. Billig, wenn sich nichts geändert hat.
     pub fn set(&self, tip: &str, items: Vec<Item>) {
+        #[cfg(target_os = "macos")]
+        self.mac.set(tip, &items);
         let changed_tip = with(|s| {
             s.items = items;
             let changed = s.tip != tip;
@@ -90,7 +98,9 @@ impl Tray {
     pub fn notify(&self, title: &str, text: &str) {
         #[cfg(windows)]
         win::notify(self.hwnd, title, text);
-        #[cfg(not(windows))]
+        #[cfg(target_os = "macos")]
+        mac::notify(title, text);
+        #[cfg(not(any(windows, target_os = "macos")))]
         let _ = (title, text);
     }
 
@@ -273,19 +283,103 @@ mod win {
     }
 }
 
+/// Mac: Symbol oben rechts in der Menüleiste (tray-icon/muda). Ein Klick öffnet das Menü (Mac-üblich),
+/// neben dem Symbol steht im Fokus die Restzeit.
+#[cfg(target_os = "macos")]
+mod mac {
+    use super::*;
+    use std::cell::RefCell;
+    use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
+    use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
+
+    pub struct MacTray {
+        icon: TrayIcon,
+        shown: RefCell<(String, Vec<Item>)>,
+    }
+
+    /// Schwarz-transparentes Vorlagen-Symbol (Ring + Play-Dreieck); macOS färbt es passend zur Menüleiste.
+    fn template_icon() -> Option<Icon> {
+        const N: u32 = 44;
+        let mut rgba = vec![0u8; (N * N * 4) as usize];
+        let c = N as f32 / 2.0;
+        for y in 0..N {
+            for x in 0..N {
+                let (fx, fy) = (x as f32 + 0.5 - c, y as f32 + 0.5 - c);
+                let d = (fx * fx + fy * fy).sqrt();
+                let ring = (d - 17.0).abs() < 3.5;
+                // Dreieck mit Spitze nach rechts
+                let tri = fx > -6.0 && fx < 9.0 && fy.abs() < (9.0 - fx) * 0.6;
+                if ring || tri {
+                    let i = ((y * N + x) * 4) as usize;
+                    rgba[i + 3] = 255;
+                }
+            }
+        }
+        Icon::from_rgba(rgba, N, N).ok()
+    }
+
+    pub fn notify(title: &str, text: &str) {
+        let esc = |s: &str| s.replace('\\', "\\\\").replace('"', "\\\"");
+        let script = format!("display notification \"{}\" with title \"{}\"", esc(text), esc(title));
+        let _ = std::process::Command::new("/usr/bin/osascript").arg("-e").arg(script).spawn();
+    }
+
+    impl MacTray {
+        pub fn new() -> Option<MacTray> {
+            MenuEvent::set_event_handler(Some(|e: MenuEvent| {
+                if let Ok(id) = e.id.0.parse::<u32>() {
+                    push(Event::Cmd(id));
+                }
+            }));
+            let icon = TrayIconBuilder::new()
+                .with_icon(template_icon()?)
+                .with_icon_as_template(true)
+                .with_menu_on_left_click(true)
+                .with_tooltip("Focus Guard")
+                .build()
+                .ok()?;
+            Some(MacTray { icon, shown: RefCell::new((String::new(), Vec::new())) })
+        }
+
+        /// Menü nur neu bauen, wenn sich etwas geändert hat (sonst flackert ein offenes Menü).
+        pub fn set(&self, tip: &str, items: &[Item]) {
+            let mut shown = self.shown.borrow_mut();
+            if shown.1 != items {
+                let menu = Menu::new();
+                for it in items {
+                    let _ = match it {
+                        Item::Header(t) => menu.append(&MenuItem::with_id("0", t.replace('&', "&&"), false, None)),
+                        Item::Action(id, t, en) => menu.append(&MenuItem::with_id(id.to_string(), t.replace('&', "&&"), *en, None)),
+                        Item::Sep => menu.append(&PredefinedMenuItem::separator()),
+                    };
+                }
+                self.icon.set_menu(Some(Box::new(menu)));
+                shown.1 = items.to_vec();
+            }
+            if shown.0 != tip {
+                let _ = self.icon.set_tooltip(Some(tip));
+                // Restzeit direkt neben dem Symbol: "Fokus läuft · noch 23:12" -> "23:12"
+                let title = tip.rsplit_once("noch ").map(|(_, t)| t.to_string());
+                self.icon.set_title(title);
+                shown.0 = tip.to_string();
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn events_queue_and_wake() {
+        // Ohne echtes Symbol (Mac erlaubt es nur im Haupt-Thread, Tests laufen in anderen):
+        // nur die Warteschlange, die beide Systeme teilen.
         let woke = Arc::new(std::sync::atomic::AtomicU32::new(0));
         let w2 = woke.clone();
-        let t = Tray::new(Arc::new(move || {
+        with(|s| s.wake = Some(Arc::new(move || {
             w2.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        }));
-        // Windows/Mac: echtes Symbol, Linux: keins. Die Warteschlange funktioniert in beiden Fällen.
-        assert_eq!(t.is_some(), cfg!(any(windows, target_os = "macos")));
+        })));
         push(Event::Cmd(7));
         push(Event::Show);
         assert_eq!(woke.load(std::sync::atomic::Ordering::SeqCst), 2);

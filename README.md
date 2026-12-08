@@ -4,10 +4,14 @@
 
 <p align="center">
   <a href="https://github.com/KimJongUnNK/FocusGuard/releases/latest/download/FocusGuard.exe">
-    <img src="https://img.shields.io/badge/Download-FocusGuard.exe-FF2D3D?style=for-the-badge&logo=windows&logoColor=white" alt="Download FocusGuard.exe">
+    <img src="https://img.shields.io/badge/Windows-FocusGuard.exe-FF2D3D?style=for-the-badge&logo=windows&logoColor=white" alt="Download für Windows">
+  </a>
+  &nbsp;
+  <a href="https://github.com/KimJongUnNK/FocusGuard/releases/latest/download/FocusGuard.dmg">
+    <img src="https://img.shields.io/badge/Mac-FocusGuard.dmg-FF2D3D?style=for-the-badge&logo=apple&logoColor=white" alt="Download für Mac">
   </a>
   <br>
-  <sub>Windows 10 / 11 · 64 Bit · eine Datei · kostenlos</sub>
+  <sub>Windows 10 / 11 (64 Bit) · macOS 11 oder neuer (Apple Silicon und Intel) · kostenlos</sub>
 </p>
 
 ---
@@ -21,9 +25,11 @@ nimmst du das Handy in die Hand, wird der Bildschirm rot und eine Sirene geht lo
 
 Alles bleibt auf deinem Laptop. Kamerabilder werden weder gespeichert noch irgendwohin geschickt.
 
-## Installieren in 3 Schritten
+## Installieren in 3 Schritten (Windows)
 
-**1. Herunterladen.** Auf den roten **Download**-Knopf oben klicken. Die Datei `FocusGuard.exe` landet in deinem Download-Ordner.
+Mac? Weiter unten: [Installieren auf dem Mac](#installieren-auf-dem-mac).
+
+**1. Herunterladen.** Auf den roten **Windows**-Knopf oben klicken. Die Datei `FocusGuard.exe` landet in deinem Download-Ordner.
 
 **2. Starten.** Doppelklick auf `FocusGuard.exe`.
 
@@ -42,6 +48,27 @@ Fertig. Focus Guard installiert sich dabei selbst wie jede normale App:
 
 Die heruntergeladene Datei brauchst du danach nicht mehr, du kannst sie löschen. Ab jetzt startest du Focus Guard übers Startmenü
 oder den Desktop. Updates holt die App selbst (Knopf oben).
+
+## Installieren auf dem Mac
+
+**1. Herunterladen.** Auf den roten **Mac**-Knopf oben klicken. `FocusGuard.dmg` landet in deinen Downloads.
+
+**2. Reinziehen.** `FocusGuard.dmg` doppelklicken, im Fenster **Focus Guard** auf **Programme** ziehen. Fertig installiert.
+
+**3. Das erste Öffnen.** Focus Guard ist kostenlos und nicht bei Apple registriert. Darum blockt macOS beim ersten Mal:
+
+| macOS sagt … | Du machst … |
+|---|---|
+| „Focus Guard kann nicht geöffnet werden, da Apple darin nicht nach Schadsoftware suchen kann“ | **macOS 15 und neuer:** Fertig klicken, dann **Systemeinstellungen → Datenschutz & Sicherheit**, ganz unten bei Focus Guard **Dennoch öffnen** → Passwort. **macOS 14 und älter:** im Programme-Ordner **Rechtsklick** auf Focus Guard → **Öffnen** → **Öffnen**. |
+| „Focus Guard“ ist beschädigt und kann nicht geöffnet werden | Programm **Terminal** öffnen, diese Zeile reinkopieren, Enter, Passwort: <br>`sudo xattr -dr com.apple.quarantine "/Applications/Focus Guard.app"` |
+
+Das ist nur einmal nötig. Updates holt Focus Guard danach selbst, ohne Warnung.
+
+**Beim ersten Play** fragt Focus Guard einmal nach deinem **Mac-Passwort**: Eine Mac-App darf Seiten nicht einfach so sperren, dafür richtet
+Focus Guard einen kleinen Helfer ein. Danach nie wieder. Und macOS fragt, ob Focus Guard die **Kamera** benutzen darf: **Erlauben**.
+
+Focus Guard sitzt dann oben rechts in der **Menüleiste** (Ring-Symbol, im Fokus mit Restzeit daneben). Klick drauf: Fenster, Fokus,
+Pause, Statistik, Updates, Beenden und Deinstallieren.
 
 ## So geht's
 
@@ -121,9 +148,17 @@ Und keine andere App (Zoom, Teams …) darf die Kamera gerade benutzen.
 </details>
 
 <details>
+<summary><b>Ich habe mehrere Kameras. Wie wähle ich die richtige?</b></summary>
+
+Oben links auf dem Startbildschirm steht, welche Kamera aufpasst (z. B. „Kamera: FaceTime HD-Kamera“). Draufklicken, die
+richtige wählen, **Übernehmen**. Externe Webcams und am Mac auch die iPhone-Kamera (Continuity-Kamera) tauchen dort auf.
+Die Kamera muss dich und deine Hände sehen.
+</details>
+
+<details>
 <summary><b>Wo ist Focus Guard, wenn ich das Fenster schließe?</b></summary>
 
-Unten rechts im Infobereich der Taskleiste (ggf. hinter dem Pfeil **^**). Focus Guard läuft dort weiter, ein laufender Fokus
+Windows: unten rechts im Infobereich der Taskleiste (ggf. hinter dem Pfeil **^**). Mac: oben rechts in der Menüleiste. Focus Guard läuft dort weiter, ein laufender Fokus
 natürlich auch. **Klick** aufs Symbol öffnet das Fenster, **Rechtsklick** zeigt das Menü: Fokus starten, Pause, Statistik,
 gesperrte Seiten & Apps, nach Updates suchen, Beenden. Beenden geht erst, wenn kein Fokus läuft.
 Tipp: Symbol aus dem Pfeil-Menü in die Taskleiste ziehen, dann ist es immer sichtbar.
@@ -242,6 +277,17 @@ FocusGuard.exe --uninstall  Alles entfernen (--quiet: ohne Fragen, --purge: auch
 FocusGuard.exe --portable   Ohne Installation direkt starten (z. B. vom USB-Stick)
 FocusGuard.exe --version
 ```
+
+Mac: dieselben Schalter (außer `--install`/`--portable`) über `"/Applications/Focus Guard.app/Contents/MacOS/FocusGuard" --cleanup`.
+
+### Mac: der Sperr-Helfer
+
+Eine Mac-App läuft nie als Administrator, `/etc/hosts` gehört aber root. Beim ersten Play richtet Focus Guard deshalb (mit deinem Passwort)
+einen Helfer ein: eine Kopie der App-Datei unter `/Library/PrivilegedHelperTools/de.focusguard.hosts` (gehört root) und eine
+sudoers-Regel `/etc/sudoers.d/focusguard`, nach der nur genau diese Datei ohne Passwort als root laufen darf. Der Helfer kann nur
+den Focus-Guard-Block in `/etc/hosts` setzen oder entfernen und prüft die Domains selbst. **Deinstallieren** im Menüleisten-Menü
+entfernt Helfer und Regel wieder (Passwort) und legt die App in den Papierkorb. Kamera: AVFoundation, Erlaubnis über die
+macOS-Datenschutz-Einstellungen. Daten: `~/Library/Application Support/FocusGuard`.
 
 ### Entwicklung
 

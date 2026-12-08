@@ -2,7 +2,7 @@
 //!
 //! Windows erlaubt, eine laufende exe umzubenennen (nicht zu löschen). Darum:
 //! neue Datei laden -> laufende exe in `FocusGuard.old.exe` umbenennen -> neue an ihren Platz.
-//! Die alte Datei räumt der nächste Start weg.
+//! Die alte Datei räumt der nächste Start weg. Mac: die ganze .app als zip, gleiches Prinzip mit dem App-Ordner.
 
 use anyhow::{bail, Context, Result};
 use std::io::Read;
@@ -11,7 +11,11 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 pub const REPO: &str = "KimJongUnNK/FocusGuard";
+/// Windows: die exe selbst. Mac: die ganze App als zip (ditto), wird als Ganzes ausgetauscht.
+#[cfg(not(target_os = "macos"))]
 const ASSET: &str = "FocusGuard.exe";
+#[cfg(target_os = "macos")]
+const ASSET: &str = "FocusGuard-mac.zip";
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Release {
@@ -114,7 +118,72 @@ pub fn cleanup_old() {
     if let Ok(exe) = std::env::current_exe() {
         let _ = std::fs::remove_file(old_path(&exe));
         let _ = std::fs::remove_file(exe.with_file_name("FocusGuard.new.exe"));
+        if let Some(b) = bundle_of(&exe) {
+            let _ = std::fs::remove_dir_all(b.with_file_name("Focus Guard.old.app"));
+            let _ = std::fs::remove_dir_all(b.with_file_name(".focusguard-update"));
+        }
     }
+}
+
+/// Mac: ".../Focus Guard.app/Contents/MacOS/FocusGuard" -> ".../Focus Guard.app"
+pub fn bundle_of(exe: &Path) -> Option<PathBuf> {
+    let b = exe.parent()?.parent()?.parent()?;
+    (b.extension().is_some_and(|e| e == "app") && exe.parent()?.ends_with("Contents/MacOS")).then(|| b.to_path_buf())
+}
+
+/// Neue Version starten (nach dem Update). Mac über `open`, damit macOS sie als App startet
+/// (Kamera-Erlaubnis gehört zur App, nicht zum aufrufenden Prozess).
+pub fn relaunch(exe: &Path) -> std::io::Result<()> {
+    if cfg!(target_os = "macos") {
+        if let Some(b) = bundle_of(exe) {
+            return std::process::Command::new("/usr/bin/open").arg("-n").arg(&b).args(["--args", "--updated"]).spawn().map(|_| ());
+        }
+    }
+    std::process::Command::new(exe).arg("--updated").spawn().map(|_| ())
+}
+
+/// Mac: zip entpacken und die App als Ganzes austauschen. Bei jedem Fehler bleibt die alte App.
+pub fn swap_in_bundle(bundle: &Path, zip: &[u8], expected: u64) -> Result<()> {
+    if expected > 0 && zip.len() as u64 != expected {
+        bail!("Download unvollständig ({} von {} Bytes)", zip.len(), expected);
+    }
+    if zip.len() < 1024 * 1024 || !zip.starts_with(b"PK") {
+        bail!("Download ist keine gültige App");
+    }
+    let work = bundle.with_file_name(".focusguard-update");
+    let _ = std::fs::remove_dir_all(&work);
+    std::fs::create_dir_all(&work).with_context(|| format!("{} nicht beschreibbar", work.display()))?;
+    let zip_path = work.join("update.zip");
+    std::fs::write(&zip_path, zip)?;
+    let ok = std::process::Command::new("/usr/bin/ditto")
+        .args(["-x", "-k"])
+        .arg(&zip_path)
+        .arg(&work)
+        .status()
+        .context("ditto nicht startbar")?
+        .success();
+    let new = std::fs::read_dir(&work)?
+        .flatten()
+        .map(|e| e.path())
+        .find(|p| p.extension().is_some_and(|e| e == "app"));
+    let Some(new) = new.filter(|_| ok) else {
+        let _ = std::fs::remove_dir_all(&work);
+        bail!("Update-Archiv enthält keine App");
+    };
+    if !new.join("Contents/MacOS/FocusGuard").exists() {
+        let _ = std::fs::remove_dir_all(&work);
+        bail!("Update-Archiv ist unvollständig");
+    }
+    let old = bundle.with_file_name("Focus Guard.old.app");
+    let _ = std::fs::remove_dir_all(&old);
+    std::fs::rename(bundle, &old).context("laufende App nicht umbenennbar")?;
+    if let Err(e) = std::fs::rename(&new, bundle) {
+        let _ = std::fs::rename(&old, bundle); // zurück
+        let _ = std::fs::remove_dir_all(&work);
+        bail!("neue App nicht einsetzbar: {e}");
+    }
+    let _ = std::fs::remove_dir_all(&work);
+    Ok(())
 }
 
 /// Neue exe neben die laufende laden und austauschen. Gibt den Pfad der (neuen) exe zurück.
@@ -136,7 +205,10 @@ pub fn install(rel: &Release, progress: &dyn Fn(f32)) -> Result<PathBuf> {
             progress((data.len() as f64 / total as f64).min(1.0) as f32);
         }
     }
-    swap_in(&exe, &new, &data, total)?;
+    match bundle_of(&exe) {
+        Some(b) if cfg!(target_os = "macos") => swap_in_bundle(&b, &data, total)?,
+        _ => swap_in(&exe, &new, &data, total)?,
+    }
     Ok(exe)
 }
 
@@ -196,6 +268,14 @@ pub fn install_in_background(rel: Release, state: Shared, wake: Arc<dyn Fn() + S
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn finds_mac_bundle_of_exe() {
+        let exe = Path::new("/Applications/Focus Guard.app/Contents/MacOS/FocusGuard");
+        assert_eq!(bundle_of(exe), Some(PathBuf::from("/Applications/Focus Guard.app")));
+        assert_eq!(bundle_of(Path::new("/usr/local/bin/FocusGuard")), None);
+        assert_eq!(bundle_of(Path::new(r"C:\Program Files\Focus Guard\FocusGuard.exe")), None);
+    }
 
     #[test]
     fn versions_compare_numerically() {

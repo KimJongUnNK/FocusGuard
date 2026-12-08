@@ -140,11 +140,23 @@ impl Controller {
         if self.active() || self.starting() {
             return false;
         }
+        // Mac: beim ersten Mal den Admin-Helfer einrichten (macOS fragt nach dem Passwort)
+        #[cfg(target_os = "macos")]
+        if !self.session.blocker.can_write() {
+            if let Err(e) = crate::macos::setup_helper() {
+                self.error("Seiten-Sperre nicht eingerichtet", e);
+                return false;
+            }
+        }
         if !self.session.blocker.can_write() {
             self.error(
                 "Keine Administrator-Rechte",
-                "Ohne Admin-Rechte kann Focus Guard die Seiten nicht sperren. Schließ die App und starte sie neu: \
-                 Rechtsklick > Als Administrator ausführen.",
+                if cfg!(target_os = "macos") {
+                    "Focus Guard darf die Seiten noch nicht sperren. Nochmal Play drücken und das Mac-Passwort eingeben."
+                } else {
+                    "Ohne Admin-Rechte kann Focus Guard die Seiten nicht sperren. Schließ die App und starte sie neu: \
+                     Rechtsklick > Als Administrator ausführen."
+                },
             );
             return false;
         }

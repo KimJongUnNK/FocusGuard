@@ -66,7 +66,11 @@ fn t_blocker() -> Result<String, String> {
     Ok(format!(
         "sperren/entsperren byte-genau. Echte Hosts-Datei {} ({})",
         real.display(),
-        if HostsBlocker::system().can_write() { "beschreibbar" } else { "NICHT beschreibbar: ohne Admin-Rechte gestartet" }
+        match (HostsBlocker::system().can_write(), cfg!(target_os = "macos")) {
+            (true, _) => "beschreibbar",
+            (false, true) => "Helfer noch nicht eingerichtet: passiert beim ersten Play (Passwort)",
+            (false, false) => "NICHT beschreibbar: ohne Admin-Rechte gestartet",
+        }
     ))
 }
 
@@ -165,7 +169,11 @@ fn t_ui() -> Result<String, String> {
 }
 
 fn t_camera() -> Result<String, String> {
-    // Nur Info: im CI gibt es keine Kamera
+    // Nur Info: im CI gibt es keine Kamera. Mac: nicht öffnen, sonst fragt macOS nach der Erlaubnis.
+    let names = crate::camera::camera_names();
+    if cfg!(target_os = "macos") {
+        return Ok(if names.is_empty() { "Hinweis (kein Fehler): keine Kamera gefunden".into() } else { format!("Kameras: {}", names.join(", ")) });
+    }
     match crate::camera::probe(&crate::camera::system_opener(), 0) {
         Ok(()) => Ok("Kamera 0 liefert Bilder".into()),
         Err(e) => Ok(format!("Hinweis (kein Fehler): {e}")),

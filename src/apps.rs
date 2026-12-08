@@ -15,13 +15,22 @@ const PROTECTED: &[&str] = &[
     "focusguard", "explorer", "system", "svchost", "csrss", "wininit", "winlogon", "services", "lsass", "smss", "dwm",
     "taskmgr", "conhost", "fontdrvhost", "sihost", "ctfmon", "runtimebroker", "searchhost", "startmenuexperiencehost",
     "shellexperiencehost", "textinputhost", "securityhealthsystray", "msmpeng", "audiodg", "spoolsv", "registry",
+    // macOS
+    "focus guard", "finder", "dock", "loginwindow", "windowserver", "systemuiserver", "launchd", "kernel_task",
+    "controlcenter", "terminal", "activity monitor", "systemsettings", "system settings",
 ];
 
-/// "C:\\...\\WhatsApp.exe" / "WhatsApp.exe" / " WhatsApp " -> "whatsapp". None bei Unsinn oder geschützten Namen.
+/// "C:\\...\\WhatsApp.exe" / "WhatsApp.exe" / "/Applications/WhatsApp.app" / " WhatsApp " -> "whatsapp".
+/// None bei Unsinn oder geschützten Namen.
 pub fn normalize_app(raw: &str) -> Option<String> {
     let s = raw.trim().trim_matches('"');
+    // "/Applications/X.app/" (Finder-Pfad mit Schrägstrich am Ende); sonst Schrägstrich am Ende = kein Name
+    let s = match s.trim_end_matches('/') {
+        t if t.to_lowercase().ends_with(".app") => t,
+        _ => s,
+    };
     let s = s.rsplit(['\\', '/']).next().unwrap_or(s).trim().to_lowercase();
-    let s = s.strip_suffix(".exe").unwrap_or(&s).trim().to_string();
+    let s = s.strip_suffix(".exe").or_else(|| s.strip_suffix(".app")).unwrap_or(&s).trim().to_string();
     if s.is_empty() || s.len() > 64 || !s.chars().all(|c| c.is_alphanumeric() || matches!(c, '.' | '_' | '-' | ' ')) {
         return None;
     }
@@ -165,8 +174,19 @@ impl Procs for SystemProcs {
     }
 }
 
+/// Mac: `ps` lesen, mit SIGKILL beenden.
+#[cfg(target_os = "macos")]
+impl Procs for SystemProcs {
+    fn list(&mut self) -> Vec<(u32, String)> {
+        crate::macos::processes()
+    }
+    fn kill(&mut self, pid: u32) -> bool {
+        crate::macos::kill(pid)
+    }
+}
+
 /// Linux (Entwicklung): /proc lesen, mit kill beenden.
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 impl Procs for SystemProcs {
     fn list(&mut self) -> Vec<(u32, String)> {
         let Ok(rd) = std::fs::read_dir("/proc") else { return Vec::new() };
@@ -193,6 +213,8 @@ mod tests {
         assert_eq!(normalize_app(r#""C:\Program Files\WhatsApp\WhatsApp.exe""#).as_deref(), Some("whatsapp"));
         assert_eq!(normalize_app(" ZapFast.EXE ").as_deref(), Some("zapfast"));
         assert_eq!(normalize_app("explorer.exe"), None);
+        assert_eq!(normalize_app("/Applications/WhatsApp.app/").as_deref(), Some("whatsapp"));
+        assert_eq!(normalize_app("Finder"), None);
         assert_eq!(normalize_app("FocusGuard"), None);
         assert_eq!(normalize_app("rm -rf /"), None);
         assert_eq!(normalize_apps(&["WhatsApp", "whatsapp.exe", "", "Discord"]), ["whatsapp", "discord"]);

@@ -459,6 +459,41 @@ pub fn stats(ui: &mut Ui, o: &crate::stats::Overview) -> bool {
     close
 }
 
+// ---------- Kamera wählen ----------
+
+/// Kameraliste. Some(true) = übernehmen, Some(false) = abbrechen.
+pub fn camera(ui: &mut Ui, names: &[String], sel: &mut u32) -> Option<bool> {
+    ui.set_width(width(ui, 460.0));
+    ui.label(RichText::new("Kamera wählen").font(black(24.0)));
+    super::widgets::rule(ui, 3.0);
+    if names.is_empty() {
+        ui.label("Keine Kamera gefunden. Ist eine angeschlossen? Nach dem Anstecken dieses Fenster neu öffnen.");
+    } else {
+        ui.label(RichText::new("Die Kamera muss dich und deine Hände sehen.").font(bold(13.0)).color(MUTE));
+        ui.add_space(6.0);
+        for (i, n) in names.iter().enumerate() {
+            if super::widgets::chip(ui, n, *sel == i as u32).clicked() {
+                *sel = i as u32;
+            }
+            ui.add_space(2.0);
+        }
+    }
+    ui.add_space(10.0);
+    let mut r = None;
+    ui.horizontal(|ui| {
+        if ghost_button(ui, "Abbrechen", true).clicked() {
+            r = Some(false);
+        }
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if solid_button(ui, "Übernehmen", !names.is_empty()).clicked() {
+                r = Some(true);
+            }
+        });
+    });
+    r
+}
+
+
 #[cfg(test)]
 mod stats_tests {
     #[test]

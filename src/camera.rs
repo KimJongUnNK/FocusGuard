@@ -265,6 +265,43 @@ pub mod mf {
         Arc::new(|i| open(i).map(|c| Box::new(c) as Box<dyn FrameSource>))
     }
 
+    /// Namen aller Kameras, in der Reihenfolge der Indizes.
+    pub fn names() -> Vec<String> {
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+            if MFStartup(MF_VERSION, MFSTARTUP_FULL).is_err() {
+                return Vec::new();
+            }
+            let mut attrs: Option<IMFAttributes> = None;
+            if MFCreateAttributes(&mut attrs, 1).is_err() {
+                return Vec::new();
+            }
+            let Some(attrs) = attrs else { return Vec::new() };
+            if attrs.SetGUID(&MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE, &MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE_VIDCAP_GUID).is_err() {
+                return Vec::new();
+            }
+            let mut list: *mut Option<IMFActivate> = std::ptr::null_mut();
+            let mut count = 0u32;
+            if MFEnumDeviceSources(&attrs, &mut list, &mut count).is_err() || list.is_null() {
+                return Vec::new();
+            }
+            let mut out = Vec::new();
+            for i in 0..count as usize {
+                let name = (*list.add(i)).take().and_then(|a| {
+                    let mut p = windows::core::PWSTR::null();
+                    let mut len = 0u32;
+                    a.GetAllocatedString(&MF_DEVSOURCE_ATTRIBUTE_FRIENDLY_NAME, &mut p, &mut len).ok()?;
+                    let s = p.to_string().ok();
+                    CoTaskMemFree(Some(p.0 as _));
+                    s
+                });
+                out.push(name.unwrap_or_else(|| format!("Kamera {}", i + 1)));
+            }
+            CoTaskMemFree(Some(list as _));
+            out
+        }
+    }
+
     pub struct MfCamera {
         reader: IMFSourceReader,
         source: IMFMediaSource,
@@ -413,6 +450,30 @@ pub mod mf {
     }
 }
 
+#[cfg(target_os = "macos")]
+#[path = "camera_mac.rs"]
+pub mod avf;
+
+/// Namen der angeschlossenen Kameras (Index = Position). Leer, wenn keine oder unbekannt.
+pub fn camera_names() -> Vec<String> {
+    #[cfg(debug_assertions)]
+    if std::env::var_os("FOCUSGUARD_FAKE_CAMERA").is_some() {
+        return vec!["Testbild (Entwickler)".into(), "Zweite Testkamera mit sehr langem Namen".into()];
+    }
+    #[cfg(windows)]
+    {
+        mf::names()
+    }
+    #[cfg(target_os = "macos")]
+    {
+        avf::names()
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        Vec::new()
+    }
+}
+
 /// Bildquelle für das aktuelle System.
 pub fn system_opener() -> Opener {
     // Nur Entwickler-Build: Foto statt Kamera (FOCUSGUARD_FAKE_CAMERA=bild.jpg)
@@ -435,9 +496,13 @@ pub fn system_opener() -> Opener {
     {
         mf::opener()
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
     {
-        Arc::new(|_| Err("Kamera gibt es in dieser Version nur unter Windows.".to_string()))
+        avf::opener()
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        Arc::new(|_| Err("Kamera gibt es nur unter Windows und macOS.".to_string()))
     }
 }
 

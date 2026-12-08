@@ -76,17 +76,88 @@ jobs:
           name: FocusGuard
           path: target/release/FocusGuard.exe
 
+  mac:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Tests
+        run: cargo test --lib --release
+
+      - name: Build (Apple Silicon + Intel)
+        run: |
+          cargo build --release --bin FocusGuard --target aarch64-apple-darwin
+          cargo build --release --bin FocusGuard --target x86_64-apple-darwin
+
+      - name: App, zip und dmg bauen
+        run: tools/mac_bundle.sh
+
+      - name: Selbsttest der fertigen App
+        run: |
+          export FOCUSGUARD_HOME="$RUNNER_TEMP/fghome"
+          mkdir -p "$FOCUSGUARD_HOME"
+          EXE="dist/Focus Guard.app/Contents/MacOS/FocusGuard"
+          "$EXE" --selftest || { cat "$FOCUSGUARD_HOME/selftest.log"; exit 1; }
+          "$EXE" --version
+          lipo -archs "$EXE"
+          du -h dist/FocusGuard.dmg dist/FocusGuard-mac.zip
+
+      - name: Seiten-Sperre über den Admin-Helfer
+        run: |
+          EXE="dist/Focus Guard.app/Contents/MacOS/FocusGuard"
+          HELPER=/Library/PrivilegedHelperTools/de.focusguard.hosts
+          cp /etc/hosts "$RUNNER_TEMP/hosts.orig"
+          # ohne root verweigert der Helfer-Modus
+          if "$EXE" --hosts-block example.com; then echo "Helfer lief ohne root"; exit 1; fi
+          # Einrichtung wie beim ersten Play, nur ohne Passwort-Dialog
+          sudo bash -c "$("$EXE" --mac-setup-script)"
+          sudo test -f /etc/sudoers.d/focusguard
+          sudo -n -l "$HELPER"
+          sudo -n "$HELPER" --hosts-block youtube.com instagram.com
+          grep -q "youtube.com" /etc/hosts
+          grep -q "instagram.com" /etc/hosts
+          # Unsinn als Domain wird abgelehnt
+          if sudo -n "$HELPER" --hosts-block "rm -rf /"; then echo "Unsinn akzeptiert"; exit 1; fi
+          sudo -n "$HELPER" --hosts-unblock
+          cmp /etc/hosts "$RUNNER_TEMP/hosts.orig"
+          echo "OK: sperren und entsperren byte-genau"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FocusGuard-mac
+          path: |
+            dist/FocusGuard.dmg
+            dist/FocusGuard-mac.zip
+
+  release:
+    needs: [windows, mac]
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
       - name: Release
-        if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
-        shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $ver = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
-          $tag = "v$ver"
-          $exists = gh release view $tag 2>$null
-          if ($LASTEXITCODE -eq 0) {
-            gh release upload $tag target/release/FocusGuard.exe --clobber
-          } else {
-            gh release create $tag target/release/FocusGuard.exe --title "Focus Guard $ver" --notes "FocusGuard.exe herunterladen und doppelklicken. Windows fragt nach Admin-Rechten: Ja. Focus Guard installiert sich dann selbst (Startmenü, Desktop, Einstellungen → Apps)."
-          }
+          ls -R artifacts
+          ver=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+          tag="v$ver"
+          files="artifacts/FocusGuard/FocusGuard.exe artifacts/FocusGuard-mac/FocusGuard.dmg artifacts/FocusGuard-mac/FocusGuard-mac.zip"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" $files --clobber
+          else
+            gh release create "$tag" $files --title "Focus Guard $ver" --notes "Windows: FocusGuard.exe herunterladen und doppelklicken, Admin-Frage mit Ja. Focus Guard installiert sich dann selbst.
+
+          Mac: FocusGuard.dmg herunterladen, öffnen, Focus Guard in den Ordner Programme ziehen. Beim ersten Öffnen: Rechtsklick auf Focus Guard > Öffnen (siehe README)."
+          fi

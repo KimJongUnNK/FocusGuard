@@ -22,6 +22,7 @@ enum Dialog {
     Sites(Sites),
     Emergency(Emergency),
     Stats(Box<crate::stats::Overview>),
+    Camera { names: Vec<String>, sel: u32 },
 }
 
 struct Toast {
@@ -54,6 +55,8 @@ pub struct FocusApp {
     /// "Beenden" im Tray gewählt
     quitting: bool,
     tray_hint_shown: bool,
+    /// Kameranamen (für den Chip oben links), beim Start und beim Öffnen der Auswahl gelesen
+    camera_names: Vec<String>,
 }
 
 // Befehle im Tray-Menü
@@ -64,10 +67,13 @@ const T_STATS: u32 = 4;
 const T_SITES: u32 = 5;
 const T_UPDATE: u32 = 6;
 const T_QUIT: u32 = 7;
+#[cfg(target_os = "macos")]
+const T_UNINSTALL: u32 = 8;
 
 impl FocusApp {
     pub fn new(cc: &eframe::CreationContext<'_>, ctl: Controller, monitors: usize) -> Self {
         let mut app = Self::create(&cc.egui_ctx, ctl, monitors);
+        app.camera_names = crate::camera::camera_names();
         let c = cc.egui_ctx.clone();
         app.tray = crate::tray::Tray::new(Arc::new(move || c.request_repaint()));
         // Nur in der echten App: nach Updates schauen (Selbsttest und Tests bleiben offline)
@@ -102,6 +108,7 @@ impl FocusApp {
             hidden: false,
             quitting: false,
             tray_hint_shown: false,
+            camera_names: Vec::new(),
         }
     }
 
@@ -427,6 +434,16 @@ impl FocusApp {
                     },
                 }
             }
+            Dialog::Camera { names, sel } => {
+                if let Some(ok) = dialogs::camera(ui, names, sel) {
+                    if ok {
+                        self.ctl.settings.camera_index = *sel;
+                        self.ctl.save_settings();
+                        self.camera_names = names.clone();
+                    }
+                    keep = false;
+                }
+            }
             Dialog::Stats(o) => {
                 if dialogs::stats(ui, o) {
                     keep = false;
@@ -579,6 +596,9 @@ impl FocusApp {
             None => Item::Action(T_UPDATE, "Nach Updates suchen".into(), true),
         });
         items.push(Item::Sep);
+        // Mac hat kein "Apps & Features": Deinstallieren direkt hier
+        #[cfg(target_os = "macos")]
+        items.push(Item::Action(T_UNINSTALL, "Focus Guard deinstallieren …".into(), !busy));
         items.push(if busy {
             Item::Action(T_QUIT, "Beenden geht erst nach dem Fokus".into(), false)
         } else {
@@ -634,6 +654,28 @@ impl FocusApp {
                         }
                     }
                 }
+                #[cfg(target_os = "macos")]
+                Event::Cmd(T_UNINSTALL) if !busy => {
+                    if crate::platform::ask("Focus Guard wirklich deinstallieren?\n\nDie Seiten-Sperre und ihr Helfer werden entfernt, die App kommt in den Papierkorb.") {
+                        let errors = crate::install::uninstall_files();
+                        if !errors.is_empty() {
+                            crate::platform::message_box(&format!("Nicht alles ließ sich entfernen:\n{}", errors.join("\n")), true);
+                        } else {
+                            if crate::platform::ask("Statistik, Einstellungen und gelernte Fehlalarme auch löschen?") {
+                                let _ = std::fs::remove_dir_all(crate::paths::data_dir());
+                            }
+                            if let Some(b) = std::env::current_exe().ok().and_then(|e| crate::update::bundle_of(&e)) {
+                                let script = format!(
+                                    "tell application \"Finder\" to delete POSIX file \"{}\"",
+                                    b.display().to_string().replace('\\', "\\\\").replace('"', "\\\"")
+                                );
+                                let _ = std::process::Command::new("/usr/bin/osascript").arg("-e").arg(script).output();
+                            }
+                            self.quitting = true;
+                            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                        }
+                    }
+                }
                 Event::Cmd(T_QUIT) if !busy => {
                     self.quitting = true;
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);
@@ -646,6 +688,31 @@ impl FocusApp {
     pub fn open_sites(&mut self) {
         self.dialogs.push_back(Dialog::Sites(Sites::new(&self.ctl.settings.blocklist, &self.ctl.settings.app_blocklist, self.ctl.active())));
     }
+    pub fn open_camera(&mut self) {
+        self.camera_names = crate::camera::camera_names();
+        let sel = self.ctl.settings.camera_index.min(self.camera_names.len().saturating_sub(1) as u32);
+        self.dialogs.push_back(Dialog::Camera { names: self.camera_names.clone(), sel });
+    }
+
+    /// Chip oben links: welche Kamera aufpasst. Klick = andere wählen (nicht während des Fokus).
+    fn camera_ui(&mut self, ctx: &egui::Context) {
+        if self.ctl.active() || self.ctl.starting() || self.camera_names.is_empty() {
+            return;
+        }
+        let idx = self.ctl.settings.camera_index as usize;
+        let name = self.camera_names.get(idx).cloned().unwrap_or_else(|| format!("Kamera {}", idx + 1));
+        let short: String = if name.chars().count() > 22 { name.chars().take(21).collect::<String>() + "…" } else { name };
+        let mut open = false;
+        egui::Area::new(Id::unique("fg-camera")).anchor(egui::Align2::LEFT_TOP, egui::vec2(16.0, 16.0)).show(ctx, |ui| {
+            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+            let r = widgets::chip(ui, &format!("Kamera: {short}"), false).on_hover_text("Klicken: andere Kamera wählen");
+            open = r.clicked();
+        });
+        if open && self.dialogs.is_empty() {
+            self.open_camera();
+        }
+    }
+
     pub fn open_stats(&mut self) {
         let o = self.ctl.session.stats.data.overview(crate::session::now(), crate::stats::local_offset());
         self.dialogs.push_back(Dialog::Stats(Box::new(o)));
@@ -802,6 +869,7 @@ impl FocusApp {
             }
         });
         self.update_ui(&ctx);
+        self.camera_ui(&ctx);
         self.app_blocked_ui(&ctx);
         self.finished_ui(&ctx);
         self.dialog_ui(&ctx);
@@ -890,7 +958,7 @@ impl FocusApp {
         if let State::Ready(exe) = &state {
             // Neue Version starten, diese beenden. --updated: wartet, bis diese Instanz ihre Sperre freigibt
             // Läuft ein Fokus, übernimmt die neue Version ihn nahtlos: session.json + Hosts-Sperre bleiben bestehen.
-            match std::process::Command::new(exe).arg("--updated").spawn() {
+            match crate::update::relaunch(exe) {
                 Ok(_) => {
                     self.updating = true;
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);

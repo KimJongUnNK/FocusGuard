@@ -34,6 +34,8 @@ fn system_font(names: &[&str]) -> Option<Vec<u8>> {
     let dirs: Vec<std::path::PathBuf> = if cfg!(windows) {
         let win = std::env::var("WINDIR").unwrap_or_else(|_| r"C:\Windows".into());
         vec![std::path::Path::new(&win).join("Fonts")]
+    } else if cfg!(target_os = "macos") {
+        vec!["/System/Library/Fonts/Supplemental".into(), "/Library/Fonts".into(), "/System/Library/Fonts".into()]
     } else {
         vec!["/usr/share/fonts/truetype/dejavu".into(), "/usr/share/fonts/truetype/liberation".into()]
     };
@@ -59,9 +61,9 @@ pub fn install(ctx: &egui::Context) {
         list.extend(fallback.iter().cloned());
         list
     };
-    let reg = family("ui-regular", &["segoeui.ttf", "DejaVuSans.ttf", "LiberationSans-Regular.ttf"]);
-    let bld = family("ui-bold", &["seguisb.ttf", "segoeuib.ttf", "DejaVuSans-Bold.ttf", "LiberationSans-Bold.ttf"]);
-    let blk = family("ui-black", &["seguibl.ttf", "segoeuib.ttf", "DejaVuSans-Bold.ttf", "LiberationSans-Bold.ttf"]);
+    let reg = family("ui-regular", &["segoeui.ttf", "Arial.ttf", "DejaVuSans.ttf", "LiberationSans-Regular.ttf"]);
+    let bld = family("ui-bold", &["seguisb.ttf", "segoeuib.ttf", "Arial Bold.ttf", "DejaVuSans-Bold.ttf", "LiberationSans-Bold.ttf"]);
+    let blk = family("ui-black", &["seguibl.ttf", "segoeuib.ttf", "Arial Black.ttf", "Arial Bold.ttf", "DejaVuSans-Bold.ttf", "LiberationSans-Bold.ttf"]);
     fonts.families.insert(FontFamily::Proportional, reg);
     fonts.families.insert(FontFamily::Name("bold".into()), bld);
     fonts.families.insert(FontFamily::Name("black".into()), blk);

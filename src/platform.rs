@@ -22,6 +22,8 @@ pub fn flush_dns() {
     if cfg!(windows) {
         let _ = quiet("ipconfig").arg("/flushdns").output();
     }
+    #[cfg(target_os = "macos")]
+    crate::macos::flush_dns();
 }
 
 /// Meldung, die man auch ohne Konsole sieht.
@@ -33,7 +35,9 @@ pub fn message_box(text: &str, error: bool) {
         let icon = if error { MB_ICONERROR } else { MB_ICONINFORMATION };
         MessageBoxW(None, &HSTRING::from(text), &HSTRING::from("Focus Guard"), MB_OK | icon | MB_SETFOREGROUND);
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    crate::macos::message_box(text, error);
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         let _ = error;
         eprintln!("{text}");
@@ -48,7 +52,11 @@ pub fn ask(text: &str) -> bool {
         use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, IDYES, MB_ICONQUESTION, MB_SETFOREGROUND, MB_YESNO};
         MessageBoxW(None, &HSTRING::from(text), &HSTRING::from("Focus Guard"), MB_YESNO | MB_ICONQUESTION | MB_SETFOREGROUND) == IDYES
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    {
+        crate::macos::ask(text)
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         eprintln!("{text} (nein)");
         false

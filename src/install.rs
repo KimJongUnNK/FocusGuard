@@ -267,7 +267,12 @@ mod fallback {
     pub fn install_self() -> Result<PathBuf> {
         anyhow::bail!("Installation gibt es nur unter Windows")
     }
+    /// Mac: Admin-Helfer + sudoers-Regel entfernen. Die App selbst kommt in den Papierkorb (macht die Oberfläche).
     pub fn uninstall_files() -> Vec<String> {
+        #[cfg(target_os = "macos")]
+        if let Err(e) = crate::macos::remove_helper() {
+            return vec![e];
+        }
         Vec::new()
     }
 }

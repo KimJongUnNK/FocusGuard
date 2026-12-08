@@ -1,6 +1,6 @@
 [package]
 name = "focus-guard"
-version = "2.7.0"
+version = "2.8.0"
 edition = "2021"
 description = "Fokus-Modus: sperrt Seiten, erkennt das Handy in der Hand per Webcam."
 license = "MIT"
@@ -33,6 +33,19 @@ windows = { version = "0.101", features = [
   "Win32_Graphics_Gdi", "Win32_System_Threading", "Win32_System_Diagnostics_ToolHelp", "Win32_Security", "Win32_Graphics_Dwm",
   "Win32_Media_MediaFoundation", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_System_Registry", "Win32_Storage_FileSystem", "Win32_System_LibraryLoader",
 ] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# Kamera (AVFoundation), Menüleisten-Symbol, Prozesse
+objc2 = "0.6"
+objc2-foundation = "0.3"
+objc2-av-foundation = "0.3"
+objc2-core-media = "0.3"
+objc2-core-video = "0.3"
+objc2-core-foundation = "0.3"
+dispatch2 = "0.3"
+block2 = "0.6"
+tray-icon = { version = "0.22", default-features = false }
+libc = "0.2"
 
 [build-dependencies]
 winresource = "0.1"

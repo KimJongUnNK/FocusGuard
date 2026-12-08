@@ -35,7 +35,6 @@ pub struct HostsBlocker {
     pub path: PathBuf,
     flush_dns: bool,
     /// Mac: schreiben über den Admin-Helfer (die App selbst darf /etc/hosts nicht ändern)
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     via_helper: bool,
 }
 
@@ -130,6 +129,11 @@ impl HostsBlocker {
 
     pub fn is_blocked(&self) -> bool {
         self.read().map(|c| c.text.lines().any(|l| l.trim() == BEGIN)).unwrap_or(false)
+    }
+
+    /// Mac: schreibt über den Admin-Helfer (nur die echte System-Hosts-Datei)?
+    pub fn uses_helper(&self) -> bool {
+        self.via_helper
     }
 
     /// Prüft Schreibrechte, ohne etwas zu ändern (öffnet die Datei zum Anhängen).

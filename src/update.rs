@@ -291,7 +291,8 @@ mod tests {
     fn reads_version_from_release_redirect() {
         let r = release_from_location("https://github.com/KimJongUnNK/FocusGuard/releases/tag/v2.4.0").unwrap();
         assert_eq!(r.version, "2.4.0");
-        assert_eq!(r.url, format!("https://github.com/{REPO}/releases/download/v2.4.0/FocusGuard.exe"));
+        // Windows: FocusGuard.exe, Mac: FocusGuard-mac.zip
+        assert_eq!(r.url, format!("https://github.com/{REPO}/releases/download/v2.4.0/{ASSET}"));
         assert!(release_from_location("https://github.com/KimJongUnNK/FocusGuard/releases").is_err());
         assert!(release_from_location("https://github.com/login").is_err());
         assert!(release_from_location("https://github.com/x/y/releases/tag/kaputt").is_err());

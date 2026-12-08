@@ -89,9 +89,18 @@ jobs:
       - uses: Swatinem/rust-cache@v2
 
       - name: Tests
+        # Schneller übersetzen als der echte Build (keine volle Link-Optimierung), ohne Hängenbleiben
+        timeout-minutes: 30
+        env:
+          CARGO_PROFILE_RELEASE_LTO: "false"
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
         run: cargo test --lib --release
 
       - name: Build (Apple Silicon + Intel)
+        timeout-minutes: 60
+        env:
+          # Mac-Runner sind langsam: "thin" statt "fat" spart viel Zeit, App nur minimal größer
+          CARGO_PROFILE_RELEASE_LTO: "thin"
         run: |
           cargo build --release --bin FocusGuard --target aarch64-apple-darwin
           cargo build --release --bin FocusGuard --target x86_64-apple-darwin

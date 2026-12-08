@@ -142,7 +142,7 @@ impl Controller {
         }
         // Mac: beim ersten Mal den Admin-Helfer einrichten (macOS fragt nach dem Passwort)
         #[cfg(target_os = "macos")]
-        if !self.session.blocker.can_write() {
+        if self.session.blocker.uses_helper() && !self.session.blocker.can_write() {
             if let Err(e) = crate::macos::setup_helper() {
                 self.error("Seiten-Sperre nicht eingerichtet", e);
                 return false;

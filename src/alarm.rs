@@ -89,13 +89,26 @@ mod mac {
     impl Player {
         pub fn play(&mut self, name: &str, data: &'static [u8], looped: bool) {
             self.stop();
+            // Tests (und der Build-Rechner ohne Lautsprecher) spielen nichts ab
+            if cfg!(test) {
+                return;
+            }
             let Some(path) = file(name, data) else { return };
             let run = Arc::new(AtomicBool::new(true));
             self.run = run.clone();
             let child = self.child.clone();
             std::thread::spawn(move || {
                 while run.load(Ordering::SeqCst) {
-                    let Ok(c) = Command::new("/usr/bin/afplay").arg(&path).spawn() else { return };
+                    // eigene Ausgaben nicht erben: afplay soll nie Fenster/Pipes des Aufrufers offen halten
+                    let Ok(c) = Command::new("/usr/bin/afplay")
+                        .arg(&path)
+                        .stdin(std::process::Stdio::null())
+                        .stdout(std::process::Stdio::null())
+                        .stderr(std::process::Stdio::null())
+                        .spawn()
+                    else {
+                        return;
+                    };
                     if let Ok(mut g) = child.lock() {
                         *g = Some(c);
                     }

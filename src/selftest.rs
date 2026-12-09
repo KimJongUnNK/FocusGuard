@@ -88,7 +88,7 @@ fn t_blockpage() -> Result<String, String> {
     s.write_all(b"GET / HTTP/1.1\r\nHost: youtube.com\r\n\r\n").map_err(|e| e.to_string())?;
     let mut body = String::new();
     s.read_to_string(&mut body).map_err(|e| e.to_string())?;
-    check(body.to_uppercase().contains("WEITER LERNEN"), "Sperrtext fehlt")?;
+    check(body.to_uppercase().contains("NEIN, NOCH NICHT"), "Sperrtext fehlt")?;
     drop(srv);
     let ca = std::fs::read(hp.dir.join("ca.cer")).map_err(|e| e.to_string())?;
     let (ok, msg) = hp.verify(&domains, Some(&ca));

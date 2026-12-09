@@ -224,6 +224,16 @@ impl CertStore for MacStore {
     }
 }
 
+/// Mac: vertraut das System dem Server-Zertifikat für diesen Namen? (Apples eigene Prüfung)
+fn mac_trusts(leaf_pem: &Path, host: &str) -> (bool, String) {
+    let leaf = leaf_pem.to_string_lossy();
+    match security(&["verify-cert", "-c", &leaf, "-p", "ssl", "-s", host, "-L"]) {
+        Ok((true, _)) => (true, "Der Mac vertraut dem Zertifikat. Die Sperrseite erscheint auch bei https (Brave/Chrome einmal neu starten).".into()),
+        Ok((false, t)) => (false, format!("Der Mac vertraut dem Zertifikat (noch) nicht: {t}")),
+        Err(e) => (false, e),
+    }
+}
+
 /// Verwaltet Zertifikat-Dateien + Installation.
 pub struct HttpsPage {
     pub dir: PathBuf,
@@ -289,17 +299,27 @@ impl HttpsPage {
     pub fn verify(&self, domains: &[String], root_der: Option<&[u8]>) -> (bool, String) {
         let Some(tls) = self.tls_paths() else { return (false, "Noch kein Zertifikat erzeugt.".into()) };
         let Some(first) = domains.first() else { return (false, "Keine Domains.".into()) };
+        let host = format!("www.{first}");
+        let leaf = tls.0.clone();
         let srv = crate::blockpage::BlockPageServer::start(Arc::new(|| 0.0), Some(tls), 0, 0);
         let Some(port) = srv.https_port else {
             return (false, format!("Testserver ließ sich nicht starten: {}", srv.problems.join("; ")));
         };
-        match fetch_tls(port, &format!("www.{first}"), root_der) {
-            Ok(body) if body.to_uppercase().contains("WEITER LERNEN") => {
-                (true, format!("{} vertraut dem Zertifikat. Die Sperrseite erscheint auch bei https.", if cfg!(target_os = "macos") { "Der Mac" } else { "Windows" }))
-            }
-            Ok(_) => (false, "Verbindung klappt, aber die Sperrseite kam nicht an.".into()),
-            Err(e) => (false, e),
+        // Mac: rustls-native-certs sieht frisch vom Benutzer vertraute Zertifikate oft nicht. Darum dort
+        // (1) die Sperrseite mit unserer eigenen CA prüfen und (2) das Vertrauen mit Apples eigener Prüfung,
+        // derselben, die Safari und Chrome machen.
+        let own_ca = if cfg!(target_os = "macos") && root_der.is_none() { std::fs::read(self.dir.join("ca.cer")).ok() } else { None };
+        let root = root_der.or(own_ca.as_deref());
+        match fetch_tls(port, &host, root) {
+            // Text unabhängig von Lern-/Schneidefokus
+            Ok(body) if body.to_uppercase().contains("NEIN, NOCH NICHT") => {}
+            Ok(_) => return (false, "Verbindung klappt, aber die Sperrseite kam nicht an.".into()),
+            Err(e) => return (false, e),
         }
+        if cfg!(target_os = "macos") && root_der.is_none() {
+            return mac_trusts(&leaf, &host);
+        }
+        (true, "Windows vertraut dem Zertifikat. Die Sperrseite erscheint auch bei https.".into())
     }
 
     pub fn teardown(&self) -> Result<(), String> {

@@ -1,6 +1,6 @@
 [package]
 name = "focus-guard"
-version = "2.10.0"
+version = "2.10.1"
 edition = "2021"
 description = "Fokus-Modus: sperrt Seiten, erkennt das Handy in der Hand per Webcam."
 license = "MIT"
@@ -58,18 +58,9 @@ prost = "0.14"
 winresource = "0.1"
 
 [profile.release]
-# Klein statt schnell, außer wo gerechnet wird (Erkennung): kleinere exe, weniger RAM für Code
-opt-level = "s"
+# Schnell: "s" (klein) machte die Oberfläche spürbar ruckeliger, die paar MB sind es nicht wert
+opt-level = 3
 lto = "fat"
 codegen-units = 1
 strip = true
 panic = "unwind"
-
-[profile.release.package.tract-linalg]
-opt-level = 3
-
-[profile.release.package.tract-core]
-opt-level = 3
-
-[profile.release.package.zune-jpeg]
-opt-level = 3

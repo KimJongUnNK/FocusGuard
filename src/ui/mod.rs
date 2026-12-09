@@ -256,7 +256,9 @@ impl FocusApp {
                     MUTE,
                 );
             }
-            ctx.request_repaint_after(Duration::from_millis(33));
+            // flüssig nur, solange etwas animiert (Start, Alarm, Pause); sonst reichen 4 Bilder/s für die Sekunden
+            let animating = fade_t < 1.0 || (alert_t > 0.0 && alert_t < 1.0) || (pause_t > 0.0 && pause_t < 1.0);
+            ctx.request_repaint_after(Duration::from_millis(if animating { 16 } else { 250 }));
         } else if busy {
             let ring_r = side / 2.0 - thick / 2.0;
             draw::ring(p, c, ring_r, thick, INK.gamma_multiply(0.18));
@@ -884,6 +886,12 @@ impl FocusApp {
         if self.ctl.settings.schedule_on {
             // Zeitplan: Fensterbeginn/-ende und Ablauf von Freigaben auch im Tray mitbekommen
             ctx.request_repaint_after(Duration::from_secs(10));
+        }
+        if self.ctl.finished.is_some() {
+            // Fertig-Fenster hängt am Hauptfenster: das muss weiterzeichnen, auch wenn es im Tray versteckt
+            // oder minimiert ist (sonst bleibt die Meldung ein weißes Rechteck)
+            ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaintWhileHidden);
+            ctx.request_repaint_after(Duration::from_millis(100));
         }
         if self.ctl.active() || self.ctl.starting() {
             // auch minimiert weiterzeichnen: Warnfenster, Timer-Ende

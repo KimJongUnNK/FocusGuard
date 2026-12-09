@@ -244,7 +244,9 @@ impl Detector {
         // Rechenpool einmal pro Prozess: ein Kern bleibt für Oberfläche und Kamera frei
         static POOL: std::sync::Once = std::sync::Once::new();
         POOL.call_once(|| {
-            let n = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2).saturating_sub(1).clamp(1, 4);
+            // höchstens die Hälfte der Kerne (max. 3): Fenster, Browser und der Rest bleiben flüssig,
+            // auch auf Laptops mit wenigen Kernen
+            let n = (std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2) / 2).clamp(1, 3);
             if n > 1 {
                 tract_linalg::multithread::set_default_executor(tract_linalg::multithread::Executor::multithread_with_name(n, "fg-detect"));
             }

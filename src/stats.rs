@@ -16,6 +16,8 @@ pub struct SessionRec {
     /// Pausen in Sekunden (Fokuszeit = end - start - paused)
     #[serde(default)]
     pub paused: f64,
+    #[serde(default)]
+    pub profile: crate::config::Profile,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -57,7 +59,15 @@ impl Stats {
 
     pub fn add_session(&mut self, start: f64, end: f64, planned_min: u32, ended_by: &str, note: &str, paused: f64) {
         let paused = (paused * 10.0).round() / 10.0;
-        self.data.sessions.push(SessionRec { start, end, planned_min, ended_by: ended_by.into(), note: note.into(), paused });
+        self.data.sessions.push(SessionRec {
+            start,
+            end,
+            planned_min,
+            ended_by: ended_by.into(),
+            note: note.into(),
+            paused,
+            profile: Default::default(),
+        });
         self.save();
     }
 
@@ -98,6 +108,8 @@ pub struct Overview {
     pub phone_week: usize,
     pub false_week: usize,
     pub paused_min_week: f64,
+    /// davon Schneidefokus (Rest: Lernen)
+    pub cut_min_week: f64,
     /// Tage in Folge mit Fokus (heute zählt, sobald gelernt; sonst ab gestern)
     pub streak: u32,
     pub total_min: f64,
@@ -135,6 +147,9 @@ impl StatsData {
                 o.week_min += m;
                 o.sessions_week += 1;
                 o.paused_min_week += s.paused / 60.0;
+                if s.profile == crate::config::Profile::Schneiden {
+                    o.cut_min_week += m;
+                }
                 if s.ended_by == "timer" {
                     o.done_week += 1;
                 } else {
@@ -180,6 +195,7 @@ mod tests {
             ended_by: by.into(),
             note: String::new(),
             paused: paused_min * 60.0,
+            profile: Default::default(),
         }
     }
 

@@ -176,6 +176,15 @@ wie viele Sessions du durchgezogen hast und wie oft du am Handy erwischt wurdest
 </details>
 
 <details>
+<summary><b>Lernen oder Schneiden: was ist der Unterschied?</b></summary>
+
+Über dem Zeitwähler schaltest du die Fokus-Art um. **Lernen** sperrt alles wie gehabt. **Schneiden** sperrt nur Ablenkung:
+Netflix, YouTube, Instagram, TikTok, X, Facebook, Snapchat, Reddit, Twitch, Prime Video, Disney+ & Co. Recherche, Cloud und
+Stock-Seiten bleiben offen. Jede Fokus-Art hat ihre eigene Liste (anklicken: **Gesperrt: …**). Die Statistik zeigt, wie viel
+du diese Woche gelernt und wie viel du geschnitten hast.
+</details>
+
+<details>
 <summary><b>Ich muss aufs Klo. Läuft die Zeit weiter?</b></summary>
 
 Nein, wenn du **Pause** drückst (oder Leertaste). Der Timer steht, die Kamera ist aus. Seiten und Apps bleiben trotzdem

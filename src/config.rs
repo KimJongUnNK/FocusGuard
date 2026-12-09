@@ -10,6 +10,46 @@ pub const DEFAULT_BLOCKLIST: &[&str] = &[
     "reddit.com", "snapchat.com", "twitch.tv",
 ];
 
+/// Schneidefokus: nur Ablenkung (Social Media, Streaming). Recherche-Seiten, Cloud, Stock-Footage bleiben offen.
+pub const DEFAULT_CUT_BLOCKLIST: &[&str] = &[
+    "youtube.com", "youtu.be", "netflix.com", "instagram.com", "tiktok.com", "facebook.com", "x.com", "twitter.com",
+    "threads.net", "reddit.com", "snapchat.com", "twitch.tv", "pinterest.com", "primevideo.com", "disneyplus.com",
+    "9gag.com", "linkedin.com", "bsky.app",
+];
+
+/// Fokus-Art: bestimmt Sperrliste, Apps und Texte ("Weiter lernen!" / "Weiter schneiden!").
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Profile {
+    #[default]
+    Lernen,
+    Schneiden,
+}
+
+impl Profile {
+    pub const ALL: [Profile; 2] = [Profile::Lernen, Profile::Schneiden];
+    pub fn name(self) -> &'static str {
+        match self {
+            Profile::Lernen => "Lernen",
+            Profile::Schneiden => "Schneiden",
+        }
+    }
+    /// "Lernfokus" / "Schneidefokus"
+    pub fn focus_name(self) -> &'static str {
+        match self {
+            Profile::Lernen => "Lernfokus",
+            Profile::Schneiden => "Schneidefokus",
+        }
+    }
+    /// "lernen" / "schneiden" für Sätze wie "Du musst noch …"
+    pub fn verb(self) -> &'static str {
+        match self {
+            Profile::Lernen => "lernen",
+            Profile::Schneiden => "schneiden",
+        }
+    }
+}
+
 /// Die Hosts-Datei kennt keine Wildcards, darum gängige Subdomains explizit mitsperren.
 fn subdomains(domain: &str) -> &'static [&'static str] {
     match domain {
@@ -21,6 +61,11 @@ fn subdomains(domain: &str) -> &'static [&'static str] {
         "x.com" | "twitter.com" => &["www", "mobile"],
         "snapchat.com" => &["www", "web"],
         "twitch.tv" => &["www", "m"],
+        "netflix.com" => &["www", "assets"],
+        "primevideo.com" => &["www", "app"],
+        "disneyplus.com" => &["www", "apps"],
+        "pinterest.com" => &["www", "de", "at", "ch"],
+        "linkedin.com" => &["www", "de", "at", "ch"],
         _ => &["www", "m"],
     }
 }
@@ -105,9 +150,16 @@ pub fn settings_path() -> PathBuf {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct Settings {
+    /// Lernfokus: gesperrte Seiten
     pub blocklist: Vec<String>,
-    /// Apps, die im Fokus sofort beendet werden (Prozessname ohne .exe)
+    /// Lernfokus: Apps, die im Fokus sofort beendet werden (Prozessname ohne .exe)
     pub app_blocklist: Vec<String>,
+    /// Gewählte Fokus-Art
+    pub profile: Profile,
+    /// Schneidefokus: gesperrte Seiten
+    pub cut_blocklist: Vec<String>,
+    /// Schneidefokus: gesperrte Apps
+    pub cut_app_blocklist: Vec<String>,
     pub camera_index: u32,
     pub last_duration_min: u32,
     /// Mindest-Konfidenz für "Handy" (0..1)
@@ -138,6 +190,9 @@ impl Default for Settings {
         Settings {
             blocklist: DEFAULT_BLOCKLIST.iter().map(|s| s.to_string()).collect(),
             app_blocklist: crate::apps::DEFAULT_APPS.iter().map(|s| s.to_string()).collect(),
+            profile: Profile::Lernen,
+            cut_blocklist: DEFAULT_CUT_BLOCKLIST.iter().map(|s| s.to_string()).collect(),
+            cut_app_blocklist: crate::apps::DEFAULT_APPS.iter().map(|s| s.to_string()).collect(),
             camera_index: 0,
             last_duration_min: 45,
             phone_score: 0.35,
@@ -171,6 +226,40 @@ impl Settings {
         Self::load_from(&settings_path())
     }
 
+    /// Gesperrte Seiten der gewählten Fokus-Art.
+    pub fn sites(&self) -> &Vec<String> {
+        match self.profile {
+            Profile::Lernen => &self.blocklist,
+            Profile::Schneiden => &self.cut_blocklist,
+        }
+    }
+    pub fn sites_mut(&mut self) -> &mut Vec<String> {
+        match self.profile {
+            Profile::Lernen => &mut self.blocklist,
+            Profile::Schneiden => &mut self.cut_blocklist,
+        }
+    }
+    /// Gesperrte Apps der gewählten Fokus-Art.
+    pub fn apps(&self) -> &Vec<String> {
+        match self.profile {
+            Profile::Lernen => &self.app_blocklist,
+            Profile::Schneiden => &self.cut_app_blocklist,
+        }
+    }
+    pub fn apps_mut(&mut self) -> &mut Vec<String> {
+        match self.profile {
+            Profile::Lernen => &mut self.app_blocklist,
+            Profile::Schneiden => &mut self.cut_app_blocklist,
+        }
+    }
+    /// Alle Seiten beider Fokus-Arten (fürs https-Zertifikat: einmal einrichten, für beide gültig).
+    pub fn all_sites(&self) -> Vec<String> {
+        let mut v: Vec<String> = self.blocklist.iter().chain(self.cut_blocklist.iter()).cloned().collect();
+        v.sort();
+        v.dedup();
+        v
+    }
+
     /// Unsinnige Werte aus einer handbearbeiteten settings.json abfangen.
     pub fn sanitize(&mut self) {
         let d = Settings::default();
@@ -178,6 +267,11 @@ impl Settings {
         self.app_blocklist = crate::apps::normalize_apps(&self.app_blocklist);
         if self.blocklist.is_empty() {
             self.blocklist = d.blocklist.clone();
+        }
+        self.cut_blocklist = normalize_blocklist(&self.cut_blocklist);
+        self.cut_app_blocklist = crate::apps::normalize_apps(&self.cut_app_blocklist);
+        if self.cut_blocklist.is_empty() {
+            self.cut_blocklist = d.cut_blocklist.clone();
         }
         self.last_duration_min = self.last_duration_min.clamp(1, 480);
         if !(0.05..=0.99).contains(&self.phone_score) {
@@ -211,6 +305,29 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn profiles_have_own_lists_and_old_settings_stay_learn() {
+        // alte settings.json ohne Profil-Felder: alles bleibt Lernen, Schneiden bekommt die Vorgabe
+        let old: Settings = serde_json::from_str(r#"{"blocklist": ["example.com"], "app_blocklist": ["whatsapp"]}"#).unwrap();
+        let mut s = old.clone();
+        s.sanitize();
+        assert_eq!(s.profile, Profile::Lernen);
+        assert_eq!(s.sites(), &vec!["example.com".to_string()]);
+        assert!(s.cut_blocklist.contains(&"netflix.com".to_string()));
+        s.profile = Profile::Schneiden;
+        assert!(s.sites().contains(&"youtube.com".to_string()) && !s.sites().contains(&"example.com".to_string()));
+        s.sites_mut().push("vimeo.com".into());
+        assert!(s.cut_blocklist.contains(&"vimeo.com".to_string()) && !s.blocklist.contains(&"vimeo.com".to_string()));
+        let all = s.all_sites();
+        assert!(all.contains(&"example.com".to_string()) && all.contains(&"netflix.com".to_string()));
+        assert_eq!(all.iter().filter(|d| *d == "youtube.com").count(), 1, "keine Doppelten");
+        // Profil wird gespeichert und wieder gelesen
+        let j = serde_json::to_string(&s).unwrap();
+        assert!(j.contains(r#""profile":"schneiden""#), "{j}");
+        let back: Settings = serde_json::from_str(&j).unwrap();
+        assert_eq!(back.profile, Profile::Schneiden);
+    }
 
     #[test]
     fn normalizes_urls_to_domains() {

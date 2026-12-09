@@ -359,8 +359,9 @@ mod mac {
             if shown.0 != tip {
                 let _ = self.icon.set_tooltip(Some(tip));
                 // Restzeit direkt neben dem Symbol: "Fokus läuft · noch 23:12" -> "23:12"
-                let title = tip.rsplit_once("noch ").map(|(_, t)| t.to_string());
-                self.icon.set_title(title);
+                // Kein Fokus: leerer Titel. `None` würde die alte Zeit stehen lassen (tray-icon setzt dann gar nichts).
+                let title = tip.rsplit_once("noch ").map(|(_, t)| t.to_string()).unwrap_or_default();
+                self.icon.set_title(Some(title));
                 shown.0 = tip.to_string();
             }
         }

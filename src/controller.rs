@@ -115,6 +115,11 @@ impl Controller {
                 Recovered::None
             }
             Ok(Recovered::Resumed) => {
+                // Fokus-Art der laufenden Session übernehmen (Apps, Texte, Sperrseite)
+                if let Some(p) = self.session.profile() {
+                    self.settings.profile = p;
+                }
+                crate::blockpage::set_profile(self.settings.profile);
                 self.start_services();
                 self.info("Fokus läuft weiter", "Die letzte Session war noch nicht vorbei.");
                 Recovered::Resumed
@@ -160,7 +165,7 @@ impl Controller {
             );
             return false;
         }
-        if self.settings.blocklist.is_empty() {
+        if self.settings.sites().is_empty() {
             self.error("Keine Seiten", "Die Liste der gesperrten Seiten ist leer. Trag mindestens eine ein.");
             return false;
         }
@@ -179,8 +184,9 @@ impl Controller {
             self.error("Kamera nicht verfügbar", why);
             return;
         }
-        let list = self.settings.blocklist.clone();
-        if let Err(e) = self.session.start(minutes, &list) {
+        let list = self.settings.sites().clone();
+        crate::blockpage::set_profile(self.settings.profile);
+        if let Err(e) = self.session.start_as(minutes, &list, self.settings.profile) {
             self.error("Seiten nicht gesperrt", e.0);
             return;
         }
@@ -239,7 +245,7 @@ impl Controller {
         self.apps = None;
         while self.app_rx.try_recv().is_ok() {}
         self.apps = Some(crate::apps::AppGuard::start(
-            self.settings.app_blocklist.clone(),
+            self.settings.apps().clone(),
             crate::apps::SystemProcs,
             Duration::from_millis(800),
             self.app_tx.clone(),
@@ -248,7 +254,7 @@ impl Controller {
     }
 
     pub fn set_app_blocklist(&mut self, list: Vec<String>) {
-        self.settings.app_blocklist = crate::apps::normalize_apps(&list);
+        *self.settings.apps_mut() = crate::apps::normalize_apps(&list);
         self.save_settings();
     }
 
@@ -258,7 +264,7 @@ impl Controller {
         let mut tls = None;
         if let (Some(h), true) = (&self.https, self.settings.https_page) {
             let h = h.clone();
-            match h.ensure_current(&self.settings.blocklist) {
+            match h.ensure_current(&self.settings.all_sites()) {
                 Ok(()) => tls = h.tls_paths(),
                 Err(e) => self.info("Sperrseite nur für http", e),
             }
@@ -418,7 +424,7 @@ impl Controller {
                     let streak = self.session.stats.data.overview(now(), crate::stats::local_offset()).streak;
                     let serie = if streak >= 2 { format!(" {streak} Tage in Folge gelernt!") } else { String::new() };
                     self.finished =
-                        Some(("FERTIG!".into(), format!("{mins} Min. Fokus geschafft. {x}{serie} Seiten und Apps sind wieder frei.")));
+                        Some(("FERTIG!".into(), format!("{mins} Min. {} geschafft. {x}{serie} Seiten und Apps sind wieder frei.", self.settings.profile.name())));
                     if self.settings.alarm_sound {
                         self.alarm.chime();
                     }
@@ -445,7 +451,7 @@ impl Controller {
         self.settings.https_page = on;
         self.settings.https_prompted = true;
         self.save_settings();
-        let domains = self.settings.blocklist.clone();
+        let domains = self.settings.all_sites();
         let wake = self.wake.clone();
         self.https_job = Some(std::thread::spawn(move || {
             let r = if on {
@@ -466,7 +472,7 @@ impl Controller {
         if self.https_job.is_some() {
             return;
         }
-        let domains = self.settings.blocklist.clone();
+        let domains = self.settings.all_sites();
         let wake = self.wake.clone();
         self.https_job = Some(std::thread::spawn(move || {
             let (ok, msg) = h.verify(&domains, None);
@@ -477,7 +483,7 @@ impl Controller {
 
     /// Liste geändert: Sperre und Zertifikat greifen ab der nächsten Session.
     pub fn set_blocklist(&mut self, list: Vec<String>) {
-        self.settings.blocklist = crate::config::normalize_blocklist(&list);
+        *self.settings.sites_mut() = crate::config::normalize_blocklist(&list);
         self.save_settings();
     }
 
@@ -541,6 +547,28 @@ mod tests {
             std::thread::sleep(Duration::from_millis(10));
         }
         assert!(cond(c), "Bedingung nicht erreicht");
+    }
+
+    #[test]
+    fn cut_profile_blocks_its_own_list_and_is_remembered() {
+        let e = Env::new();
+        let mut c = ctl(&e, ok_cam());
+        c.settings.profile = crate::config::Profile::Schneiden;
+        c.settings.cut_blocklist = vec!["netflix.com".into()];
+        assert!(c.start_session(10));
+        wait(&mut c, |c| c.active());
+        let hosts = std::fs::read_to_string(e.dir.path().join("hosts")).unwrap();
+        assert!(hosts.contains("netflix.com") && !hosts.contains("youtube.com"), "{hosts}");
+        assert_eq!(c.session.profile(), Some(crate::config::Profile::Schneiden));
+        // App-Neustart mitten im Fokus: Profil kommt aus der Session, auch wenn die Einstellung anders ist
+        c.shutdown();
+        let mut c2 = ctl(&e, ok_cam());
+        assert_eq!(c2.settings.profile, crate::config::Profile::Lernen);
+        c2.recover();
+        assert_eq!(c2.settings.profile, crate::config::Profile::Schneiden);
+        assert!(c2.finish("timer", ""));
+        assert_eq!(c2.session.stats.data.sessions[0].profile, crate::config::Profile::Schneiden);
+        assert!(c2.finished.as_ref().unwrap().1.contains("Schneiden geschafft"));
     }
 
     #[test]

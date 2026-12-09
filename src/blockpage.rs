@@ -26,7 +26,7 @@ const PAGE: &str = r#"<!doctype html>
   h1 span{display:block;color:#FF2D3A}
   p{margin:4vh 0 0;font-size:clamp(14px,min(1.6vw,2.6vh),22px);color:#9A9892;font-weight:600}
 </style></head><body><main>
-<h1>Nein, noch nicht!<span>Weiter lernen!</span></h1>
+<h1>Nein, noch nicht!<span>{motto}</span></h1>
 <p id="fg-note">{note}</p>
 </main>
 <script>
@@ -54,14 +54,31 @@ const PAGE: &str = r#"<!doctype html>
 </body></html>
 "#;
 
+/// Fokus-Art für den Text der Sperrseite (0 = Lernen, 1 = Schneiden). Global, weil es nur eine Sperrseite gibt.
+static PROFILE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+pub fn set_profile(p: crate::config::Profile) {
+    PROFILE.store(matches!(p, crate::config::Profile::Schneiden) as u8, std::sync::atomic::Ordering::SeqCst);
+}
+
 pub fn render_page(remaining_s: f64) -> String {
+    let p = if PROFILE.load(std::sync::atomic::Ordering::SeqCst) == 1 {
+        crate::config::Profile::Schneiden
+    } else {
+        crate::config::Profile::Lernen
+    };
+    render_page_for(remaining_s, p)
+}
+
+pub fn render_page_for(remaining_s: f64, profile: crate::config::Profile) -> String {
     let note = if remaining_s > 0.0 {
         let mins = (remaining_s / 60.0).ceil() as u64;
         format!("Focus Guard. Noch {mins} Min.")
     } else {
         "Focus Guard.".to_string()
     };
-    PAGE.replace("{note}", &note)
+    let motto = format!("Weiter {}!", profile.verb());
+    PAGE.replace("{note}", &note).replace("{motto}", &motto)
 }
 
 /// Pfad, unter dem die Sperrseite die Restzeit abfragt.
@@ -254,7 +271,8 @@ mod tests {
         assert!(render_page(600.0).contains("Noch 10 Min."));
         assert!(render_page(61.0).contains("Noch 2 Min."));
         assert!(render_page(0.0).contains("Focus Guard.</p>"));
-        assert!(render_page(5.0).to_uppercase().contains("WEITER LERNEN"));
+        assert!(render_page_for(5.0, crate::config::Profile::Lernen).to_uppercase().contains("WEITER LERNEN"));
+        assert!(render_page_for(5.0, crate::config::Profile::Schneiden).to_uppercase().contains("WEITER SCHNEIDEN"));
     }
 
     #[test]

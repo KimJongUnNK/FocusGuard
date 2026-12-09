@@ -130,6 +130,8 @@ impl Emergency {
 // ---------- Gesperrte Seiten ----------
 
 pub struct Sites {
+    /// "Lernen" / "Schneiden": welche Liste hier bearbeitet wird
+    pub profile: &'static str,
     pub text: String,
     pub apps: String,
     /// gemerkte Fehlalarme
@@ -150,7 +152,12 @@ pub enum SitesAction {
 
 impl Sites {
     pub fn new(list: &[String], apps: &[String], readonly: bool) -> Self {
+        Self::for_profile("Lernen", list, apps, readonly)
+    }
+
+    pub fn for_profile(profile: &'static str, list: &[String], apps: &[String], readonly: bool) -> Self {
         Sites {
+            profile,
             text: list.join("\n"),
             apps: apps.iter().map(|a| crate::apps::display_name(a)).collect::<Vec<_>>().join("\n"),
             learned: crate::learn::count(),
@@ -174,7 +181,7 @@ impl Sites {
 
     pub fn ui(&mut self, ui: &mut Ui, https: HttpsState) -> SitesAction {
         ui.set_width(width(ui, 560.0));
-        ui.label(RichText::new("Gesperrt im Fokus").font(black(28.0)));
+        ui.label(RichText::new(format!("Gesperrt beim {}", self.profile)).font(black(28.0)));
         super::widgets::rule(ui, 3.0);
         ui.label(
             RichText::new(
@@ -438,6 +445,17 @@ pub fn stats(ui: &mut Ui, o: &crate::stats::Overview) -> bool {
             tile(ui, tw, &o.emergencies_week.to_string(), "Notausstiege", o.emergencies_week > 0);
         });
         ui.add_space(10.0);
+        if o.cut_min_week >= 1.0 {
+            ui.label(
+                RichText::new(format!(
+                    "Diese Woche: {} gelernt, {} geschnitten",
+                    fmt_hm(o.week_min - o.cut_min_week),
+                    fmt_hm(o.cut_min_week)
+                ))
+                .font(bold(13.0))
+                .color(INK),
+            );
+        }
         ui.label(
             RichText::new(format!(
                 "Insgesamt {} in {} Sessions · Längste: {} · Pausen diese Woche: {} · Fehlalarme: {}",

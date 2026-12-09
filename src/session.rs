@@ -26,6 +26,9 @@ pub struct State {
     pub paused_total: f64,
     #[serde(default)]
     pub pauses: u32,
+    /// Fokus-Art (alte session.json ohne Feld = Lernen)
+    #[serde(default)]
+    pub profile: crate::config::Profile,
 }
 
 /// Längste Pause am Stück. Danach läuft der Timer von selbst weiter.
@@ -111,6 +114,11 @@ impl FocusSession {
         self.state.as_ref().is_some_and(|s| now >= s.effective_end(now))
     }
 
+    /// Fokus-Art der laufenden Session.
+    pub fn profile(&self) -> Option<crate::config::Profile> {
+        self.state.as_ref().map(|s| s.profile)
+    }
+
     pub fn paused(&self) -> bool {
         self.state.as_ref().is_some_and(|s| s.paused_at.is_some())
     }
@@ -153,6 +161,11 @@ impl FocusSession {
 
     /// Erst sperren. Klappt das nicht (keine Admin-Rechte), startet nichts.
     pub fn start(&mut self, minutes: u32, domains: &[String]) -> Result<(), BlockerError> {
+        self.start_as(minutes, domains, crate::config::Profile::Lernen)
+    }
+
+    /// Fokus einer bestimmten Art starten (Lernen / Schneiden).
+    pub fn start_as(&mut self, minutes: u32, domains: &[String], profile: crate::config::Profile) -> Result<(), BlockerError> {
         if self.active() {
             return Err(BlockerError("Es läuft bereits eine Session.".into()));
         }
@@ -169,6 +182,7 @@ impl FocusSession {
             paused_at: None,
             paused_total: 0.0,
             pauses: 0,
+            profile,
         });
         self.persist();
         Ok(())
@@ -232,6 +246,9 @@ impl FocusSession {
         let end = if reason == "timer" { t.min(eff_end) } else { t };
         let paused = st.paused_total + st.paused_at.map(|p| (end - p).clamp(0.0, MAX_PAUSE_SECS)).unwrap_or(0.0);
         self.stats.add_session(st.start, end, st.planned_min, reason, note, paused);
+        if let Some(r) = self.stats.data.sessions.last_mut() {
+            r.profile = st.profile;
+        }
         self.state = None;
         let _ = std::fs::remove_file(&self.path);
         Ok(Summary { start: st.start, end, planned_min: st.planned_min, phone_events: st.phone_events, ended_by: reason.into(), paused })

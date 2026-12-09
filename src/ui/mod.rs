@@ -67,6 +67,7 @@ const T_STATS: u32 = 4;
 const T_SITES: u32 = 5;
 const T_UPDATE: u32 = 6;
 const T_QUIT: u32 = 7;
+const T_PROFILE: u32 = 9;
 #[cfg(target_os = "macos")]
 const T_UNINSTALL: u32 = 8;
 
@@ -235,6 +236,14 @@ impl FocusApp {
                     format!("Handy weg! {}:{:02}", s / 60, s % 60),
                     bold((side * 0.05).max(13.0)),
                     RED,
+                );
+            } else {
+                p.text(
+                    c + vec2(0.0, side * 0.17),
+                    Align2::CENTER_CENTER,
+                    self.ctl.settings.profile.name().to_uppercase(),
+                    bold((side * 0.045).max(13.0)),
+                    MUTE,
                 );
             }
             ctx.request_repaint_after(Duration::from_millis(33));
@@ -413,7 +422,7 @@ impl FocusApp {
                     SitesAction::None => {}
                     SitesAction::Cancel => keep = false,
                     SitesAction::Save(list, apps) => {
-                        let https_on = self.ctl.settings.https_page && list != self.ctl.settings.blocklist;
+                        let https_on = self.ctl.settings.https_page && list != *self.ctl.settings.sites();
                         self.ctl.set_app_blocklist(apps);
                         self.ctl.set_blocklist(list);
                         if https_on {
@@ -581,12 +590,22 @@ impl FocusApp {
             crate::update::State::Available(r) => Some(r.version.clone()),
             _ => None,
         };
-        let mut items = vec![Item::Header(format!("Focus Guard {ver} · {status}")), Item::Sep, Item::Action(T_SHOW, "Fenster öffnen".into(), true)];
+        let prof = self.ctl.settings.profile;
+        let mut items = vec![
+            Item::Header(format!("Focus Guard {ver} · {} · {status}", prof.name())),
+            Item::Sep,
+            Item::Action(T_SHOW, "Fenster öffnen".into(), true),
+        ];
         if self.ctl.active() {
-            let t = if self.ctl.paused() { "Weiter lernen" } else { "Pause (Klo, Wasser holen)" };
-            items.push(Item::Action(T_PAUSE, t.into(), true));
+            let t = if self.ctl.paused() { format!("Weiter {}", prof.verb()) } else { "Pause (Klo, Wasser holen)".to_string() };
+            items.push(Item::Action(T_PAUSE, t, true));
         } else {
-            items.push(Item::Action(T_START, format!("Fokus starten ({})", fmt_minutes(self.minutes)), !self.ctl.starting()));
+            items.push(Item::Action(T_START, format!("{} starten ({})", prof.focus_name(), fmt_minutes(self.minutes)), !self.ctl.starting()));
+            let other = match prof {
+                crate::config::Profile::Lernen => "Zum Schneidefokus wechseln",
+                crate::config::Profile::Schneiden => "Zum Lernfokus wechseln",
+            };
+            items.push(Item::Action(T_PROFILE, other.into(), !self.ctl.starting()));
         }
         items.push(Item::Action(T_STATS, "Statistik …".into(), true));
         items.push(Item::Action(T_SITES, "Gesperrte Seiten & Apps …".into(), true));
@@ -626,6 +645,13 @@ impl FocusApp {
                     } else {
                         self.ctl.pause();
                     }
+                }
+                Event::Cmd(T_PROFILE) if !busy => {
+                    self.ctl.settings.profile = match self.ctl.settings.profile {
+                        crate::config::Profile::Lernen => crate::config::Profile::Schneiden,
+                        crate::config::Profile::Schneiden => crate::config::Profile::Lernen,
+                    };
+                    self.ctl.save_settings();
                 }
                 Event::Cmd(T_STATS) => {
                     self.show_window(ctx);
@@ -686,8 +712,37 @@ impl FocusApp {
     }
 
     pub fn open_sites(&mut self) {
-        self.dialogs.push_back(Dialog::Sites(Sites::new(&self.ctl.settings.blocklist, &self.ctl.settings.app_blocklist, self.ctl.active())));
+        let st = &self.ctl.settings;
+        self.dialogs.push_back(Dialog::Sites(Sites::for_profile(st.profile.name(), st.sites(), st.apps(), self.ctl.active())));
     }
+    /// Fokus-Art wählen: zwei Chips "Lernen | Schneiden", mittig.
+    fn profile_switch(&mut self, ui: &mut Ui) {
+        use crate::config::Profile;
+        let font = bold(14.0);
+        let widths: Vec<f32> = Profile::ALL
+            .iter()
+            .map(|p| ui.painter().layout_no_wrap(p.name().to_string(), font.clone(), INK).size().x + 28.0)
+            .collect();
+        let gap = 8.0;
+        let total: f32 = widths.iter().sum::<f32>() + gap;
+        let w = ui.available_width();
+        ui.allocate_ui_with_layout(vec2(w, 32.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+            ui.add_space(((w - total) / 2.0).max(0.0));
+            ui.spacing_mut().item_spacing.x = gap;
+            for p in Profile::ALL {
+                let on = self.ctl.settings.profile == p;
+                let tip = match p {
+                    Profile::Lernen => "Alles wie bisher: Seiten, Apps, Kamera",
+                    Profile::Schneiden => "Nur Ablenkung gesperrt: Netflix, YouTube, Social Media",
+                };
+                if widgets::chip(ui, p.name(), on).on_hover_text(tip).clicked() && !on && self.dialogs.is_empty() {
+                    self.ctl.settings.profile = p;
+                    self.ctl.save_settings();
+                }
+            }
+        });
+    }
+
     pub fn open_camera(&mut self) {
         self.camera_names = crate::camera::camera_names();
         let sel = self.ctl.settings.camera_index.min(self.camera_names.len().saturating_sub(1) as u32);
@@ -805,7 +860,7 @@ impl FocusApp {
         egui::CentralPanel::default().frame(egui::Frame::new().fill(PAPER).inner_margin(egui::Margin::same(24))).show(ui, |ui| {
             let full = ui.available_rect_before_wrap();
             // fester unterer Bereich: der Ring springt beim Wechsel Leerlauf <-> Fokus nicht
-            let dock_h = 196.0;
+            let dock_h = 238.0;
             let ring_area = Rect::from_min_max(full.min, pos2(full.max.x, full.max.y - dock_h));
             let dock = Rect::from_min_max(pos2(full.min.x, full.max.y - dock_h + 8.0), full.max);
             self.play_button(ui, ring_area);
@@ -837,12 +892,14 @@ impl FocusApp {
                     self.dialogs.push_back(Dialog::Emergency(Emergency::new(mins.max(1))));
                 }
             } else if !self.ctl.starting() {
+                self.profile_switch(&mut dock_ui);
+                dock_ui.add_space(6.0);
                 self.duration_bar(&mut dock_ui);
                 dock_ui.add_space(4.0);
-                let (n, a) = (self.ctl.settings.blocklist.len(), self.ctl.settings.app_blocklist.len());
+                let (n, a) = (self.ctl.settings.sites().len(), self.ctl.settings.apps().len());
                 let label = if a > 0 { format!("Gesperrt: {n} Seiten, {a} Apps") } else { format!("Gesperrte Seiten ({n})") };
                 if widgets::link(&mut dock_ui, &label, false).clicked() && self.dialogs.is_empty() {
-                    self.dialogs.push_back(Dialog::Sites(Sites::new(&self.ctl.settings.blocklist, &self.ctl.settings.app_blocklist, false)));
+                    self.open_sites();
                 }
                 dock_ui.add_space(2.0);
                 if widgets::link(&mut dock_ui, "Statistik", false).clicked() && self.dialogs.is_empty() {
@@ -903,7 +960,7 @@ impl FocusApp {
                 ui.label(RichText::new("ÄTSCH!").font(black(96.0)).color(RED));
                 ui.add_space(4.0);
                 ui.label(RichText::new(format!("{app} ist gesperrt.")).font(black(30.0)).color(INK));
-                ui.label(RichText::new(format!("Du musst noch lernen. Noch {} im Fokus.", fmt_minutes(mins.max(1)))).font(bold(18.0)).color(MUTE));
+                ui.label(RichText::new(format!("Du musst noch {}. Noch {} im Fokus.", self.ctl.settings.profile.verb(), fmt_minutes(mins.max(1)))).font(bold(18.0)).color(MUTE));
                 ui.add_space(24.0);
                 if widgets::solid_button(ui, "Okay, weiter lernen", true).clicked() {
                     close = true;

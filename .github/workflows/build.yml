@@ -114,6 +114,9 @@ jobs:
           mkdir -p "$FOCUSGUARD_HOME"
           EXE="dist/Focus Guard.app/Contents/MacOS/FocusGuard"
           "$EXE" --selftest || { cat "$FOCUSGUARD_HOME/selftest.log"; exit 1; }
+          cat "$FOCUSGUARD_HOME/selftest.log"
+          # Die echte Sperrseite muss als normaler Benutzer auf Port 80 antworten (macOS-Port-Regel)
+          grep -q "Port 80 antwortet" "$FOCUSGUARD_HOME/selftest.log"
           "$EXE" --version
           lipo -archs "$EXE"
           du -h dist/FocusGuard.dmg dist/FocusGuard-mac.zip

@@ -93,7 +93,22 @@ fn t_blockpage() -> Result<String, String> {
     let ca = std::fs::read(hp.dir.join("ca.cer")).map_err(|e| e.to_string())?;
     let (ok, msg) = hp.verify(&domains, Some(&ca));
     check(ok, &msg)?;
-    Ok("Sperrseite http + https, Zertifikat gültig".into())
+    Ok(format!("Sperrseite http + https, Zertifikat gültig{}", real_port_check()?))
+}
+
+/// Die echte Sperrseite auf Port 80 (wie im Fokus). Belegt (Focus Guard läuft schon): nur Hinweis.
+fn real_port_check() -> Result<String, String> {
+    use std::io::{Read, Write};
+    let srv = BlockPageServer::start(Arc::new(|| 600.0), None, 80, 0);
+    let Some(port) = srv.http_port else {
+        return Ok(format!(". Port 80: Hinweis (kein Fehler): {}", srv.problems.join("; ")));
+    };
+    let mut s = std::net::TcpStream::connect(("127.0.0.1", port)).map_err(|e| format!("Port 80 belegt, aber keine Antwort: {e}"))?;
+    s.write_all(b"GET / HTTP/1.1\r\nHost: youtube.com\r\n\r\n").map_err(|e| e.to_string())?;
+    let mut body = String::new();
+    s.read_to_string(&mut body).map_err(|e| e.to_string())?;
+    check(body.to_uppercase().contains("NEIN, NOCH NICHT"), "Port 80: Sperrtext fehlt")?;
+    Ok(". Port 80 antwortet".into())
 }
 
 struct NoStore;

@@ -1,6 +1,6 @@
 [package]
 name = "focus-guard"
-version = "2.9.1"
+version = "2.9.2"
 edition = "2021"
 description = "Fokus-Modus: sperrt Seiten, erkennt das Handy in der Hand per Webcam."
 license = "MIT"

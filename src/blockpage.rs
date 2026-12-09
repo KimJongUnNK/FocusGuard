@@ -191,6 +191,7 @@ impl BlockPageServer {
         }
         for (name, port, cfg) in plan {
             let mut bound: Option<u16> = None;
+            let mut denied = false;
             for ip in ["127.0.0.1", "::1"] {
                 // IPv6 nutzt denselben Port wie IPv4 (wichtig bei Port 0)
                 let p = bound.unwrap_or(port);
@@ -199,10 +200,31 @@ impl BlockPageServer {
                     Ok(l) => {
                         let actual = l.local_addr().map(|a| a.port()).unwrap_or(p);
                         bound.get_or_insert(actual);
-                        me.spawn(l, cfg.clone(), remaining.clone());
+                        me.spawn(l, cfg.clone(), remaining.clone(), false);
                     }
                     Err(e) if ip == "::1" && bound.is_some() && is_no_ipv6(&e) => {} // System ohne IPv6: egal
+                    Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied && bound.is_none() => denied = true,
                     Err(e) => me.problems.push(format!("{name}://{ip}:{p} nicht belegbar: {e}")),
+                }
+            }
+            // macOS: Ports unter 1024 darf eine normale App nur auf "alle Adressen" öffnen, nicht auf 127.0.0.1.
+            // Dann dort lauschen, aber nur Verbindungen vom eigenen Rechner beantworten (local_only).
+            if denied && bound.is_none() {
+                for any in ["[::]", "0.0.0.0"] {
+                    let addr: SocketAddr = format!("{any}:{port}").parse().unwrap();
+                    match TcpListener::bind(addr) {
+                        Ok(l) => {
+                            bound.get_or_insert(port);
+                            me.spawn(l, cfg.clone(), remaining.clone(), true);
+                        }
+                        // [::] nimmt meist schon IPv4 mit an (dual-stack): dann ist 0.0.0.0 belegt, das ist gut
+                        Err(e) if bound.is_some() && e.kind() == std::io::ErrorKind::AddrInUse => {}
+                        Err(e) if any == "[::]" && is_no_ipv6(&e) => {}
+                        Err(e) => me.problems.push(format!("{name}://{any}:{port} nicht belegbar: {e}")),
+                    }
+                }
+                if bound.is_none() {
+                    me.problems.push(format!("{name}-Sperrseite: Port {port} nicht erlaubt"));
                 }
             }
             match name {
@@ -213,12 +235,14 @@ impl BlockPageServer {
         me
     }
 
-    fn spawn(&mut self, l: TcpListener, tls: Option<Arc<rustls::ServerConfig>>, remaining: Remaining) {
+    /// `local_only`: Lauscht auf allen Adressen, beantwortet aber nur Verbindungen vom eigenen Rechner.
+    fn spawn(&mut self, l: TcpListener, tls: Option<Arc<rustls::ServerConfig>>, remaining: Remaining, local_only: bool) {
         let stop = self.stop.clone();
         let _ = l.set_nonblocking(true);
         self.threads.push(std::thread::spawn(move || {
             while !stop.load(Ordering::Relaxed) {
                 match l.accept() {
+                    Ok((_, peer)) if local_only && !is_local(&peer) => {} // von außen: sofort schließen
                     Ok((s, _)) => {
                         let tls = tls.clone();
                         let rem = remaining();
@@ -249,6 +273,14 @@ impl Drop for BlockPageServer {
     }
 }
 
+/// Verbindung vom eigenen Rechner? (auch IPv4 über einen IPv6-Socket: ::ffff:127.0.0.1)
+fn is_local(peer: &SocketAddr) -> bool {
+    match peer.ip() {
+        std::net::IpAddr::V4(v4) => v4.is_loopback(),
+        std::net::IpAddr::V6(v6) => v6.is_loopback() || v6.to_ipv4_mapped().is_some_and(|v4| v4.is_loopback()),
+    }
+}
+
 fn is_no_ipv6(e: &std::io::Error) -> bool {
     matches!(e.raw_os_error(), Some(97) | Some(99) | Some(10047) | Some(10049))
         || e.kind() == std::io::ErrorKind::AddrNotAvailable
@@ -257,6 +289,13 @@ fn is_no_ipv6(e: &std::io::Error) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_own_machine_counts_as_local() {
+        let ok = |s: &str| is_local(&s.parse::<SocketAddr>().unwrap());
+        assert!(ok("127.0.0.1:5000") && ok("[::1]:5000") && ok("[::ffff:127.0.0.1]:5000"));
+        assert!(!ok("192.168.1.20:5000") && !ok("[::ffff:192.168.1.20]:5000") && !ok("[fe80::1]:5000"));
+    }
 
     fn get(port: u16, req: &str) -> String {
         let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();

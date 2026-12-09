@@ -129,9 +129,20 @@ impl Emergency {
 
 // ---------- Gesperrte Seiten ----------
 
+/// Zeitplan-Einstellungen (nur im Lernen-Dialog)
+pub struct SchedEdit {
+    pub on: bool,
+    pub from: String,
+    pub to: String,
+    /// Zeitplan sperrt gerade: dann nicht änderbar (sonst wäre es ein Schlupfloch)
+    pub locked: bool,
+    pub until: String,
+}
+
 pub struct Sites {
     /// "Lernen" / "Schneiden": welche Liste hier bearbeitet wird
     pub profile: &'static str,
+    pub sched: Option<SchedEdit>,
     pub text: String,
     pub apps: String,
     /// gemerkte Fehlalarme
@@ -142,7 +153,8 @@ pub struct Sites {
 
 pub enum SitesAction {
     None,
-    Save(Vec<String>, Vec<String>),
+    /// Seiten, Apps, Zeitplan (an, von, bis in Minuten) falls dieser Dialog ihn zeigt
+    Save(Vec<String>, Vec<String>, Option<(bool, u32, u32)>),
     Cancel,
     HttpsOn(Vec<String>),
     HttpsOff,
@@ -158,6 +170,7 @@ impl Sites {
     pub fn for_profile(profile: &'static str, list: &[String], apps: &[String], readonly: bool) -> Self {
         Sites {
             profile,
+            sched: None,
             text: list.join("\n"),
             apps: apps.iter().map(|a| crate::apps::display_name(a)).collect::<Vec<_>>().join("\n"),
             learned: crate::learn::count(),
@@ -186,16 +199,18 @@ impl Sites {
         ui.label(
             RichText::new(
                 "Ein Link pro Zeile. Ganze Adressen gehen auch, Focus Guard nimmt die Domain. www., m. und gängige \
-                 Subdomains werden mitgesperrt. Gesperrt wird nur im Fokus.",
+                 Subdomains werden mitgesperrt.",
             )
             .color(MUTE),
         );
-        egui::ScrollArea::vertical().id_salt("sites").max_height(200.0).show(ui, |ui| {
+        // mit Zeitplan-Bereich etwas niedriger, damit der Dialog ins Fenster passt
+        let list_h = if self.sched.is_some() { 130.0 } else { 200.0 };
+        egui::ScrollArea::vertical().id_salt("sites").max_height(list_h).show(ui, |ui| {
             ui.add_enabled(
                 !self.readonly,
                 TextEdit::multiline(&mut self.text)
                     .hint_text("https://www.youtube.com\ninstagram.com\ntiktok.com")
-                    .desired_rows(7)
+                    .desired_rows(if self.sched.is_some() { 5 } else { 7 })
                     .desired_width(f32::INFINITY)
                     .margin(egui::Margin::symmetric(12, 10)),
             );
@@ -228,6 +243,30 @@ impl Sites {
                     act = SitesAction::Forget;
                     self.learned = 0;
                 }
+            });
+        }
+        if let Some(sc) = &mut self.sched {
+            super::widgets::rule(ui, 2.0);
+            ui.label(RichText::new("Zeitplan").font(bold(17.0)));
+            if sc.locked {
+                ui.label(RichText::new(format!("Läuft gerade bis {} Uhr. Liste und Zeitplan lassen sich danach ändern.", sc.until)).color(MUTE));
+            } else {
+                ui.label(
+                    RichText::new("Diese Seiten auch ohne Fokus täglich sperren. Auf der Sperrseite gibt es sie mit Grund kurz frei.")
+                        .color(MUTE),
+                );
+            }
+            ui.add_enabled_ui(!sc.locked && !self.readonly, |ui| {
+                ui.horizontal(|ui| {
+                    if super::widgets::chip(ui, if sc.on { "An" } else { "Aus" }, sc.on).clicked() {
+                        sc.on = !sc.on;
+                    }
+                    ui.label("täglich von");
+                    ui.add(TextEdit::singleline(&mut sc.from).desired_width(76.0).hint_text("9:00"));
+                    ui.label("bis");
+                    ui.add(TextEdit::singleline(&mut sc.to).desired_width(76.0).hint_text("21:00"));
+                    ui.label("Uhr");
+                });
             });
         }
         super::widgets::rule(ui, 2.0);
@@ -277,8 +316,17 @@ impl Sites {
                         let lines: Vec<&str> = self.apps.lines().filter(|l| !l.trim().is_empty()).collect();
                         let bad: Vec<&str> =
                             lines.iter().filter(|l| crate::apps::normalize_app(l).is_none()).map(|l| l.trim()).collect();
-                        if bad.is_empty() {
-                            act = SitesAction::Save(d, crate::apps::normalize_apps(&lines));
+                        let sched = match &self.sched {
+                            Some(sc) if !sc.locked => match (parse_clock(&sc.from), parse_clock(&sc.to)) {
+                                (Some(f), Some(t)) if f != t => Some(Some((sc.on, f, t))),
+                                _ => None,
+                            },
+                            _ => Some(None),
+                        };
+                        if sched.is_none() {
+                            self.msg = "Uhrzeiten so eintragen: 9:00 und 21:00.".into();
+                        } else if bad.is_empty() {
+                            act = SitesAction::Save(d, crate::apps::normalize_apps(&lines), sched.flatten());
                         } else {
                             self.msg = format!("Diese App kann nicht gesperrt werden: {}", bad.join(", "));
                         }
@@ -352,6 +400,14 @@ pub fn modal_frame() -> egui::Frame {
 }
 
 // ---------- Statistik ----------
+
+/// "9", "9:30", "09.30", "21" -> Minuten nach Mitternacht
+pub fn parse_clock(t: &str) -> Option<u32> {
+    let t = t.trim().trim_end_matches("Uhr").trim().replace('.', ":");
+    let (h, m) = t.split_once(':').unwrap_or((&t, "0"));
+    let (h, m): (u32, u32) = (h.trim().parse().ok()?, m.trim().parse().ok()?);
+    (h <= 24 && m < 60 && h * 60 + m <= 24 * 60).then_some(h * 60 + m)
+}
 
 /// Dauer lesbar: "45 min", "2 h", "1 h 20 min".
 pub fn fmt_hm(min: f64) -> String {
@@ -458,12 +514,13 @@ pub fn stats(ui: &mut Ui, o: &crate::stats::Overview) -> bool {
         }
         ui.label(
             RichText::new(format!(
-                "Insgesamt {} in {} Sessions · Längste: {} · Pausen diese Woche: {} · Fehlalarme: {}",
+                "Insgesamt {} in {} Sessions · Längste: {} · Pausen diese Woche: {} · Fehlalarme: {} · Freigaben mit Grund: {}",
                 fmt_hm(o.total_min),
                 o.total_sessions,
                 fmt_hm(o.best_min),
                 fmt_hm(o.paused_min_week),
-                o.false_week
+                o.false_week,
+                o.unlocks_week
             ))
             .font(bold(12.0))
             .color(MUTE),
@@ -516,6 +573,15 @@ pub fn camera(ui: &mut Ui, names: &[String], sel: &mut u32) -> Option<bool> {
 
 #[cfg(test)]
 mod stats_tests {
+    #[test]
+    fn clock_times_parse() {
+        assert_eq!(super::parse_clock("9"), Some(540));
+        assert_eq!(super::parse_clock("21:00"), Some(1260));
+        assert_eq!(super::parse_clock("9.30 Uhr"), Some(570));
+        assert_eq!(super::parse_clock("25"), None);
+        assert_eq!(super::parse_clock("x"), None);
+    }
+
     #[test]
     fn durations_read_naturally() {
         assert_eq!(super::fmt_hm(45.0), "45 min");

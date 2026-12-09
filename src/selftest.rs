@@ -154,7 +154,7 @@ fn t_ui() -> Result<String, String> {
     let blocker = HostsBlocker::at(tmp.0.join("hosts"));
     let stats = Stats::open(Some(tmp.0.join("stats.json")));
     let session = FocusSession::new(blocker, stats, Some(tmp.0.join("session.json")), None);
-    let settings = Settings { https_prompted: true, ..Settings::default() };
+    let settings = Settings { https_prompted: true, schedule_on: false, ..Settings::default() };
     let opener: Opener = Arc::new(|_| Ok(Box::new(Blank) as Box<dyn FrameSource>));
     let ctl = Controller::new(settings, Some(tmp.0.join("settings.json")), session, None, opener, (0, 0), Arc::new(|| {}));
     let ctx = eframe::egui::Context::default();

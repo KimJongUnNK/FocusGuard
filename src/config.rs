@@ -180,6 +180,15 @@ pub struct Settings {
     pub overlay: bool,
     pub max_false_alarms: u32,
     pub snooze_seconds: u32,
+    /// Zeitplan: täglich in diesem Fenster die Seiten der gewählten Liste sperren, auch ohne Fokus
+    pub schedule_on: bool,
+    /// Beginn/Ende in Minuten nach Mitternacht (Ortszeit), z. B. 540 = 9:00, 1260 = 21:00
+    pub schedule_from: u32,
+    pub schedule_to: u32,
+    /// So lange gilt eine Freigabe mit Grund
+    pub unlock_minutes: u32,
+    /// Mit dem Computer starten (still im Tray/in der Menüleiste)
+    pub autostart: bool,
     /// Nur Tests: wo gelernte Fehlalarme liegen (sonst Datenordner)
     #[serde(skip)]
     pub learned_path: Option<std::path::PathBuf>,
@@ -207,6 +216,11 @@ impl Default for Settings {
             overlay: true,
             max_false_alarms: 3,
             snooze_seconds: 60,
+            schedule_on: true,
+            schedule_from: 9 * 60,
+            schedule_to: 21 * 60,
+            unlock_minutes: 20,
+            autostart: true,
             learned_path: None,
         }
     }
@@ -290,6 +304,9 @@ impl Settings {
             self.fps = d.fps;
         }
         self.snooze_seconds = self.snooze_seconds.clamp(10, 600);
+        self.schedule_from = self.schedule_from.min(24 * 60);
+        self.schedule_to = self.schedule_to.min(24 * 60);
+        self.unlock_minutes = self.unlock_minutes.clamp(1, 120);
     }
 
     pub fn save_to(&self, path: &Path) -> std::io::Result<()> {

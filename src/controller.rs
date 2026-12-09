@@ -22,6 +22,19 @@ pub enum Notice {
     Error(String, String),
 }
 
+/// Zeitplan-Zustand, den auch die Sperrseite (anderer Thread) liest
+#[derive(Default)]
+pub struct Sched {
+    /// Ein Fokus läuft: der hat Vorrang, keine Freigaben
+    pub focus: bool,
+    /// Ende des Zeitfensters (Unix-Sekunden), None = gerade kein Zeitplan
+    pub until: Option<f64>,
+    pub label: String,
+    pub list: Vec<String>,
+    pub unlocks: crate::schedule::Unlocks,
+    pub minutes: u32,
+}
+
 pub struct Controller {
     pub settings: Settings,
     settings_path: Option<PathBuf>,
@@ -48,6 +61,13 @@ pub struct Controller {
     pub finished: Option<(String, String)>,
     /// Restzeit für die Sperrseite: (Ende in Wanduhr-Zeit, eingefrorene Restzeit während der Pause)
     countdown: Arc<std::sync::Mutex<(f64, Option<f64>)>>,
+    /// Zeitplan (geteilt mit der Sperrseite): Fenster, Liste, Freigaben
+    sched: Arc<std::sync::Mutex<Sched>>,
+    /// Was der Zeitplan zuletzt in die Hosts-Datei geschrieben hat (None = nichts von ihm)
+    sched_applied: Option<Vec<String>>,
+    sched_err: bool,
+    unlock_tx: Sender<(String, String)>,
+    unlock_rx: Receiver<(String, String)>,
 }
 
 impl Controller {
@@ -62,6 +82,7 @@ impl Controller {
     ) -> Self {
         let (tx, rx) = channel();
         let (app_tx, app_rx) = channel();
+        let (unlock_tx, unlock_rx) = channel();
         Controller {
             settings,
             settings_path,
@@ -85,6 +106,11 @@ impl Controller {
             app_blocked: None,
             finished: None,
             countdown: Arc::new(std::sync::Mutex::new((0.0, None))),
+            sched: Arc::new(std::sync::Mutex::new(Sched::default())),
+            sched_applied: None,
+            sched_err: false,
+            unlock_tx,
+            unlock_rx,
         }
     }
 
@@ -271,11 +297,46 @@ impl Controller {
         }
         self.sync_countdown();
         let cd = self.countdown.clone();
-        let remaining = move || match cd.lock() {
-            Ok(c) => c.1.unwrap_or(c.0 - now()),
-            Err(_) => 0.0,
+        let sched = self.sched.clone();
+        let state = move |host: &str| {
+            use crate::blockpage::PageState;
+            let Ok(sh) = sched.lock() else { return PageState::default() };
+            if sh.focus {
+                let remaining = cd.lock().map(|c| c.1.unwrap_or(c.0 - now())).unwrap_or(0.0);
+                return PageState { remaining, ..Default::default() };
+            }
+            let Some(until) = sh.until else { return PageState::default() };
+            let t = now();
+            let base = crate::schedule::base_for(host, &sh.list);
+            PageState {
+                remaining: (until - t).max(0.0),
+                unlockable: base.is_some(),
+                until: sh.label.clone(),
+                unlocked: base.is_some_and(|b| sh.unlocks.until(b, t).is_some()),
+                unlock_minutes: sh.minutes,
+            }
         };
-        let srv = BlockPageServer::start(Arc::new(remaining), tls, self.ports.0, self.ports.1);
+        let sched = self.sched.clone();
+        let (tx, wake) = (self.unlock_tx.clone(), self.wake.clone());
+        let unlock = move |host: &str, reason: &str| -> Result<String, String> {
+            let reason = crate::schedule::check_reason(reason)?;
+            let mut sh = sched.lock().map_err(|_| "Focus Guard hakt gerade.".to_string())?;
+            if sh.focus || sh.until.is_none() {
+                return Err("Während eines Fokus gibt es keine Freigabe.".into());
+            }
+            let base = crate::schedule::base_for(host, &sh.list).cloned().ok_or("Diese Seite ist gar nicht gesperrt.")?;
+            let t = now();
+            let mins = sh.minutes;
+            if sh.unlocks.until(&base, t).is_some() {
+                return Ok(format!("{base} ist schon frei."));
+            }
+            sh.unlocks.grant(&base, t + f64::from(mins) * 60.0);
+            drop(sh);
+            let _ = tx.send((base.clone(), reason));
+            wake();
+            Ok(format!("{base} ist jetzt {mins} Min. frei. Danach braucht es einen neuen Grund."))
+        };
+        let srv = BlockPageServer::start_gate(Arc::new(state), Some(Arc::new(unlock)), tls, self.ports.0, self.ports.1);
         if let Some(p) = srv.problems.first().cloned() {
             self.info("Sperrseite eingeschränkt", p);
         }
@@ -327,6 +388,85 @@ impl Controller {
         }
         if self.active() && self.session.expired() {
             self.finish("timer", "");
+        }
+        self.schedule_tick();
+    }
+
+    // ---------- Zeitplan ----------
+
+    /// Ist der Zeitplan gerade aktiv (im Fenster, kein Fokus)? Ende als Unix-Sekunden.
+    pub fn schedule_until(&self) -> Option<f64> {
+        self.sched.lock().ok().and_then(|s| if s.focus { None } else { s.until })
+    }
+
+    /// Gerade freigegebene Seiten: (Seite, bis wann)
+    pub fn unlocked_sites(&self) -> Vec<(String, f64)> {
+        let t = now();
+        self.sched.lock().map(|s| s.unlocks.active(t).map(|(d, u)| (d.clone(), u)).collect()).unwrap_or_default()
+    }
+
+    /// Zeitplan anwenden: im Fenster (nur Lernen-Profil, kein Fokus) die Lernen-Liste ohne Freigaben sperren.
+    fn schedule_tick(&mut self) {
+        while let Ok((domain, reason)) = self.unlock_rx.try_recv() {
+            self.session.stats.add_unlock(now(), &domain, &reason);
+            self.info("Freigegeben", format!("{domain}: {} Min. „{reason}“", self.settings.unlock_minutes));
+        }
+        let t = now();
+        let busy = self.active() || self.starting();
+        let until = if !busy && self.settings.schedule_on && self.settings.profile == crate::config::Profile::Lernen {
+            crate::schedule::window_end(t, crate::stats::local_offset(), self.settings.schedule_from, self.settings.schedule_to)
+        } else {
+            None
+        };
+        let want = {
+            let Ok(mut sh) = self.sched.lock() else { return };
+            sh.focus = busy;
+            sh.until = until;
+            sh.label = crate::schedule::hhmm(self.settings.schedule_to);
+            sh.list = self.settings.blocklist.clone();
+            sh.minutes = self.settings.unlock_minutes;
+            sh.unlocks.prune(t);
+            until.map(|_| crate::schedule::desired(&sh.list, &sh.unlocks, t))
+        };
+        if busy {
+            self.sched_applied = None; // die Session bestimmt die Hosts-Datei
+            return;
+        }
+        if want != self.sched_applied {
+            let r = match &want {
+                Some(list) if !list.is_empty() => self.session.blocker.block(list).map(|_| ()),
+                _ if self.sched_applied.is_some() || self.session.blocker.is_blocked() => self.session.blocker.unblock().map(|_| ()),
+                _ => Ok(()),
+            };
+            match r {
+                Ok(()) => {
+                    self.sched_applied = want.clone();
+                    self.sched_err = false;
+                }
+                Err(e) if !self.sched_err => {
+                    self.sched_err = true;
+                    // Mac: der Sperr-Helfer fehlt noch -> einmal einrichten (Passwort-Abfrage von macOS)
+                    #[cfg(target_os = "macos")]
+                    if self.session.blocker.uses_helper() && !self.session.blocker.can_write() {
+                        match crate::macos::setup_helper() {
+                            Ok(()) => {
+                                self.sched_err = false;
+                                return;
+                            }
+                            Err(m) => self.error("Zeitplan sperrt nicht", m),
+                        }
+                        return;
+                    }
+                    self.error("Zeitplan sperrt nicht", e.0);
+                }
+                Err(_) => {}
+            }
+        }
+        // Sperrseite läuft, solange der Zeitplan sperrt
+        if want.is_some() && self.blockpage.is_none() {
+            self.start_blockpage();
+        } else if want.is_none() && self.blockpage.is_some() {
+            self.blockpage = None;
         }
     }
 
@@ -528,6 +668,7 @@ mod tests {
 
     fn ctl(e: &Env, opener: Opener) -> Controller {
         let s = Settings {
+            schedule_on: false, // Tests steuern den Zeitplan selbst
             blocklist: vec!["youtube.com".into()],
             https_page: false,
             learned_path: Some(e.dir.path().join("learned.json")),
@@ -547,6 +688,71 @@ mod tests {
             std::thread::sleep(Duration::from_millis(10));
         }
         assert!(cond(c), "Bedingung nicht erreicht");
+    }
+
+    fn http(port: u16, req: &str) -> String {
+        use std::io::{Read, Write};
+        let mut s = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+        s.write_all(req.as_bytes()).unwrap();
+        let mut b = String::new();
+        s.read_to_string(&mut b).unwrap();
+        b
+    }
+
+    #[test]
+    fn schedule_blocks_learn_list_and_unlocks_with_reason_for_a_while() {
+        let e = Env::new();
+        let mut c = ctl(&e, ok_cam());
+        c.settings.blocklist = vec!["youtube.com".into(), "instagram.com".into()];
+        c.settings.schedule_on = true;
+        c.settings.schedule_from = 0; // ganzer Tag: Test hängt nicht von der Uhrzeit ab
+        c.settings.schedule_to = 24 * 60;
+        let hosts = || std::fs::read_to_string(e.dir.path().join("hosts")).unwrap();
+        c.poll();
+        assert!(hosts().contains("youtube.com") && hosts().contains("instagram.com"), "Zeitplan sperrt");
+        assert!(c.schedule_until().is_some());
+        let port = c.blockpage.as_ref().unwrap().http_port.unwrap();
+
+        // Sperrseite im Zeitplan: mit Grund-Feld
+        let page = http(port, "GET / HTTP/1.1\r\nHost: www.youtube.com\r\n\r\n");
+        assert!(page.contains("fg-form") && page.contains("Gesperrt bis"), "{page}");
+        // zu kurzer Grund
+        let body = r#"{"reason":"will halt"}"#;
+        let r = http(port, &format!("POST /__focusguard/unlock HTTP/1.1\r\nHost: www.youtube.com\r\nContent-Length: {}\r\n\r\n{body}", body.len()));
+        assert!(r.contains(r#""ok":false"#), "{r}");
+        c.poll();
+        assert!(hosts().contains("youtube.com"));
+        // echter Grund
+        let body = r#"{"reason":"Tutorial-Video zur Bilanz für Kapitel 3"}"#;
+        let r = http(port, &format!("POST /__focusguard/unlock HTTP/1.1\r\nHost: www.youtube.com\r\nContent-Length: {}\r\n\r\n{body}", body.len()));
+        assert!(r.contains(r#""ok":true"#), "{r}");
+        c.poll();
+        assert!(!hosts().contains("youtube.com") && hosts().contains("instagram.com"), "nur YouTube frei:\n{}", hosts());
+        assert_eq!(c.session.stats.data.unlocks.len(), 1);
+        assert_eq!(c.session.stats.data.unlocks[0].domain, "youtube.com");
+        assert!(http(port, "GET /__focusguard/status HTTP/1.1\r\nHost: youtube.com\r\n\r\n").contains(r#""unlocked":true"#));
+        assert_eq!(c.unlocked_sites().len(), 1);
+
+        // Freigabe abgelaufen: wieder gesperrt
+        c.sched.lock().unwrap().unlocks.grant("youtube.com", now() - 1.0);
+        c.poll();
+        assert!(hosts().contains("youtube.com"), "nach Ablauf wieder zu");
+
+        // Fokus hat Vorrang: keine Freigabe
+        assert!(c.start_session(10));
+        wait(&mut c, |c| c.active());
+        let port = c.blockpage.as_ref().unwrap().http_port.unwrap();
+        let r = http(port, &format!("POST /__focusguard/unlock HTTP/1.1\r\nHost: instagram.com\r\nContent-Length: {}\r\n\r\n{body}", body.len()));
+        assert!(r.contains(r#""ok":false"#), "{r}");
+        assert!(c.finish("emergency", "Test"));
+        c.poll();
+        assert!(hosts().contains("youtube.com"), "nach dem Fokus sperrt wieder der Zeitplan");
+
+        // Schneiden gewählt: Zeitplan ruht
+        c.settings.profile = crate::config::Profile::Schneiden;
+        c.poll();
+        assert!(!hosts().contains("youtube.com"), "{}", hosts());
+        assert!(c.schedule_until().is_none() && c.blockpage.is_none());
     }
 
     #[test]

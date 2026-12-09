@@ -176,6 +176,18 @@ wie viele Sessions du durchgezogen hast und wie oft du am Handy erwischt wurdest
 </details>
 
 <details>
+<summary><b>Zeitplan: tagsüber automatisch gesperrt</b></summary>
+
+Focus Guard startet mit dem Computer (still im Tray bzw. in der Menüleiste) und sperrt täglich von **9 bis 21 Uhr** die Seiten
+der **Lernen**-Liste, auch ohne gestarteten Fokus. Brauchst du eine Seite wirklich, schreib auf der Sperrseite in ein paar Worten
+warum: dann ist genau diese Seite **20 Minuten** frei, danach wieder zu, und es braucht einen neuen Grund. Die Gründe stehen in der
+Statistik. Während eines Fokus gibt es keine Freigabe.
+
+Der Zeitplan gilt, solange **Lernen** gewählt ist. Uhrzeiten ändern oder ausschalten: **Gesperrt: …** → **Zeitplan**. Das geht nur
+außerhalb der Zeit; solange er läuft, ist die Liste gesperrt. Mit dem Computer starten lässt sich im Tray-Menü abschalten.
+</details>
+
+<details>
 <summary><b>Lernen oder Schneiden: was ist der Unterschied?</b></summary>
 
 Über dem Zeitwähler schaltest du die Fokus-Art um. **Lernen** sperrt alles wie gehabt. **Schneiden** sperrt nur Ablenkung:

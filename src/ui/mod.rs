@@ -57,6 +57,8 @@ pub struct FocusApp {
     tray_hint_shown: bool,
     /// Kameranamen (für den Chip oben links), beim Start und beim Öffnen der Auswahl gelesen
     camera_names: Vec<String>,
+    /// Mit dem Computer gestartet: Fenster gleich ins Tray (nur wenn es ein Tray gibt)
+    start_hidden: bool,
 }
 
 // Befehle im Tray-Menü
@@ -68,6 +70,7 @@ const T_SITES: u32 = 5;
 const T_UPDATE: u32 = 6;
 const T_QUIT: u32 = 7;
 const T_PROFILE: u32 = 9;
+const T_AUTOSTART: u32 = 10;
 #[cfg(target_os = "macos")]
 const T_UNINSTALL: u32 = 8;
 
@@ -75,6 +78,12 @@ impl FocusApp {
     pub fn new(cc: &eframe::CreationContext<'_>, ctl: Controller, monitors: usize) -> Self {
         let mut app = Self::create(&cc.egui_ctx, ctl, monitors);
         app.camera_names = crate::camera::camera_names();
+        app.start_hidden = std::env::args().any(|a| a == "--autostart");
+        // Autostart beim Anmelden einrichten bzw. entfernen (im Hintergrund, schtasks braucht etwas)
+        let on = app.ctl.settings.autostart;
+        std::thread::spawn(move || {
+            let _ = crate::install::set_autostart(on);
+        });
         let c = cc.egui_ctx.clone();
         app.tray = crate::tray::Tray::new(Arc::new(move || c.request_repaint()));
         // Nur in der echten App: nach Updates schauen (Selbsttest und Tests bleiben offline)
@@ -110,6 +119,7 @@ impl FocusApp {
             quitting: false,
             tray_hint_shown: false,
             camera_names: Vec::new(),
+            start_hidden: false,
         }
     }
 
@@ -264,6 +274,14 @@ impl FocusApp {
             draw::ring(p, c, ring_r, thick, white); // dicker weißer Ring
             draw::play_triangle(p, c, s, white);
             p.text(c + vec2(0.0, s * 0.26), Align2::CENTER_CENTER, fmt_minutes(self.minutes), bold((s * 0.07).max(14.0)), white);
+            // Zeitplan aktiv: oben im Ring, bis wann; darunter, was gerade mit Grund frei ist
+            if self.ctl.schedule_until().is_some() {
+                let mut t = format!("Zeitplan bis {}", crate::schedule::hhmm(self.ctl.settings.schedule_to));
+                if let Some((d, until)) = self.ctl.unlocked_sites().first() {
+                    t = format!("{d} frei · noch {}", fmt_clock(until - crate::session::now()));
+                }
+                p.text(c - vec2(0.0, s * 0.27), Align2::CENTER_CENTER, t, bold((s * 0.042).max(12.0)), MUTE);
+            }
         }
     }
 
@@ -417,11 +435,18 @@ impl FocusApp {
                 }
             }
             Dialog::Sites(s) => {
-                s.readonly = self.ctl.active();
+                // nur lesen im Fokus und, beim Lernen, solange der Zeitplan sperrt (sonst wäre Löschen das Schlupfloch)
+                let locked = s.sched.as_ref().is_some_and(|x| x.locked);
+                s.readonly = self.ctl.active() || locked;
                 match s.ui(ui, https) {
                     SitesAction::None => {}
                     SitesAction::Cancel => keep = false,
-                    SitesAction::Save(list, apps) => {
+                    SitesAction::Save(list, apps, sched) => {
+                        if let Some((on, from, to)) = sched {
+                            self.ctl.settings.schedule_on = on;
+                            self.ctl.settings.schedule_from = from;
+                            self.ctl.settings.schedule_to = to;
+                        }
                         let https_on = self.ctl.settings.https_page && list != *self.ctl.settings.sites();
                         self.ctl.set_app_blocklist(apps);
                         self.ctl.set_blocklist(list);
@@ -582,6 +607,8 @@ impl FocusApp {
             format!("Fokus läuft · noch {rem}")
         } else if self.ctl.starting() {
             "Kamera-Check …".to_string()
+        } else if self.ctl.schedule_until().is_some() {
+            format!("Zeitplan bis {}", crate::schedule::hhmm(self.ctl.settings.schedule_to))
         } else {
             "Bereit".to_string()
         };
@@ -614,6 +641,11 @@ impl FocusApp {
             Some(v) => Item::Action(T_UPDATE, format!("Update auf {v} installieren"), true),
             None => Item::Action(T_UPDATE, "Nach Updates suchen".into(), true),
         });
+        items.push(Item::Action(
+            T_AUTOSTART,
+            if self.ctl.settings.autostart { "✓ Mit dem Computer starten".into() } else { "Mit dem Computer starten".into() },
+            true,
+        ));
         items.push(Item::Sep);
         // Mac hat kein "Apps & Features": Deinstallieren direkt hier
         #[cfg(target_os = "macos")]
@@ -645,6 +677,14 @@ impl FocusApp {
                     } else {
                         self.ctl.pause();
                     }
+                }
+                Event::Cmd(T_AUTOSTART) => {
+                    self.ctl.settings.autostart = !self.ctl.settings.autostart;
+                    self.ctl.save_settings();
+                    let on = self.ctl.settings.autostart;
+                    std::thread::spawn(move || {
+                        let _ = crate::install::set_autostart(on);
+                    });
                 }
                 Event::Cmd(T_PROFILE) if !busy => {
                     self.ctl.settings.profile = match self.ctl.settings.profile {
@@ -713,7 +753,24 @@ impl FocusApp {
 
     pub fn open_sites(&mut self) {
         let st = &self.ctl.settings;
-        self.dialogs.push_back(Dialog::Sites(Sites::for_profile(st.profile.name(), st.sites(), st.apps(), self.ctl.active())));
+        let learn = st.profile == crate::config::Profile::Lernen;
+        // Lernen-Liste ist im laufenden Zeitplan gesperrt (sonst wäre Löschen das Schlupfloch)
+        let sched_until = self.ctl.schedule_until();
+        let readonly = self.ctl.active() || (learn && sched_until.is_some());
+        let mut d = Sites::for_profile(st.profile.name(), st.sites(), st.apps(), readonly);
+        if !self.ctl.active() {
+            d.msg.clear(); // "Während des Fokus gesperrt" passt nur im Fokus
+        }
+        if learn {
+            d.sched = Some(dialogs::SchedEdit {
+                on: st.schedule_on,
+                from: crate::schedule::hhmm(st.schedule_from),
+                to: crate::schedule::hhmm(st.schedule_to),
+                locked: sched_until.is_some(),
+                until: crate::schedule::hhmm(st.schedule_to),
+            });
+        }
+        self.dialogs.push_back(Dialog::Sites(d));
     }
     /// Fokus-Art wählen: zwei Chips "Lernen | Schneiden", mittig.
     fn profile_switch(&mut self, ui: &mut Ui) {
@@ -803,6 +860,10 @@ impl eframe::App for FocusApp {
 impl FocusApp {
     /// Logik ohne Zeichnen (läuft auch bei minimiertem Fenster).
     pub fn tick(&mut self, ctx: &egui::Context) {
+        if std::mem::take(&mut self.start_hidden) && self.tray.is_some() && !self.ctl.active() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+            self.hidden = true;
+        }
         self.ctl.poll();
         self.take_notices();
         let violating = self.ctl.violation_secs().is_some();
@@ -819,6 +880,10 @@ impl FocusApp {
             ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
             ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaintWhileHidden);
             ctx.request_repaint();
+        }
+        if self.ctl.settings.schedule_on {
+            // Zeitplan: Fensterbeginn/-ende und Ablauf von Freigaben auch im Tray mitbekommen
+            ctx.request_repaint_after(Duration::from_secs(10));
         }
         if self.ctl.active() || self.ctl.starting() {
             // auch minimiert weiterzeichnen: Warnfenster, Timer-Ende

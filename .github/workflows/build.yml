@@ -63,12 +63,17 @@ jobs:
           $key = "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\FocusGuard"
           $reg = Get-ItemProperty $key
           "Apps-Eintrag: $($reg.DisplayName) $($reg.DisplayVersion) von $($reg.Publisher)"
+          schtasks /Query /TN "Focus Guard" /XML | Out-String | Select-String -Quiet "--autostart" | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw "Autostart-Aufgabe fehlt" }
+          "Autostart-Aufgabe: angelegt"
           $p = Start-Process -FilePath $exe -ArgumentList "--uninstall","--quiet","--purge" -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "Deinstallation fehlgeschlagen ($($p.ExitCode))" }
           Start-Sleep -Seconds 6
           if (Test-Path $key) { throw "Apps-Eintrag noch da" }
           if (Test-Path "$env:ProgramFiles\Focus Guard") { throw "Programmordner noch da" }
           if (Test-Path "$env:PUBLIC\Desktop\Focus Guard.lnk") { throw "Desktop-Verknüpfung noch da" }
+          schtasks /Query /TN "Focus Guard" 2>$null | Out-Null
+          if ($LASTEXITCODE -eq 0) { throw "Autostart-Aufgabe noch da" }
           "OK: Installieren + Deinstallieren"
 
       - uses: actions/upload-artifact@v4

@@ -123,6 +123,9 @@ fn self_install(_: &[String]) -> Option<i32> {
 fn cmd_install() -> i32 {
     match focus_guard::install::install_self() {
         Ok(exe) => {
+            if let Err(e) = focus_guard::install::set_autostart(Settings::load().autostart) {
+                eprintln!("{e:#}");
+            }
             println!("Installiert: {}", exe.display());
             0
         }
@@ -233,6 +236,10 @@ fn run_app() -> i32 {
     let _guard = match lock.try_write() {
         Ok(g) => g,
         Err(_) => {
+            // Autostart, aber Focus Guard läuft schon: still beenden
+            if std::env::args().any(|a| a == "--autostart") {
+                return 0;
+            }
             if !platform::focus_existing_window(TITLE) {
                 platform::message_box("Focus Guard läuft bereits.", false);
             }

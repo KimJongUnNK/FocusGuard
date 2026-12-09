@@ -64,8 +64,89 @@ pub fn session_running(data_dir: &Path, now: f64) -> bool {
         .is_some_and(|s| s.end > now)
 }
 
+/// Name der Aufgabe (Windows-Aufgabenplanung) bzw. des Startdienstes (Mac)
+pub const AUTOSTART_TASK: &str = "Focus Guard";
+pub const AUTOSTART_AGENT: &str = "de.focusguard.autostart";
+
+fn xml_escape(s: &str) -> String {
+    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
+}
+
+/// Windows: Aufgabe "beim Anmelden starten", mit höchsten Rechten (keine UAC-Abfrage), auch im Akkubetrieb.
+/// Ein Run-Eintrag in der Registry ginge nicht: Windows überspringt Apps, die Admin-Rechte verlangen.
+pub fn task_xml(exe: &str, user: &str) -> String {
+    format!(
+        r#"<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <RegistrationInfo><Description>Focus Guard beim Anmelden starten (still im Tray)</Description></RegistrationInfo>
+  <Triggers><LogonTrigger><Enabled>true</Enabled><UserId>{user}</UserId><Delay>PT10S</Delay></LogonTrigger></Triggers>
+  <Principals><Principal id="Author"><UserId>{user}</UserId><LogonType>InteractiveToken</LogonType><RunLevel>HighestAvailable</RunLevel></Principal></Principals>
+  <Settings>
+    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
+    <Enabled>true</Enabled>
+  </Settings>
+  <Actions Context="Author"><Exec><Command>{exe}</Command><Arguments>--autostart</Arguments></Exec></Actions>
+</Task>
+"#,
+        exe = xml_escape(exe),
+        user = xml_escape(user)
+    )
+}
+
+/// Mac: Startdienst, der beim Anmelden die App öffnet (still in der Menüleiste).
+pub fn launch_agent_plist(bundle: &str) -> String {
+    format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>{AUTOSTART_AGENT}</string>
+  <key>ProgramArguments</key><array><string>/usr/bin/open</string><string>-a</string><string>{bundle}</string><string>--args</string><string>--autostart</string></array>
+  <key>RunAtLoad</key><true/>
+</dict></plist>
+"#,
+        bundle = xml_escape(bundle)
+    )
+}
+
+/// Autostart an/aus. Windows: nur für die installierte Kopie; Mac: nur aus einer .app heraus.
+pub fn set_autostart(on: bool) -> Result<()> {
+    #[cfg(windows)]
+    {
+        win::set_autostart(on)
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let home = std::env::var_os("HOME").map(PathBuf::from).context("HOME unbekannt")?;
+        let plist = home.join("Library/LaunchAgents").join(format!("{AUTOSTART_AGENT}.plist"));
+        let bundle = std::env::current_exe().ok().and_then(|e| crate::update::bundle_of(&e));
+        match (on, bundle) {
+            (true, Some(b)) => {
+                std::fs::create_dir_all(plist.parent().unwrap_or(&home))?;
+                let text = launch_agent_plist(&b.to_string_lossy());
+                if std::fs::read_to_string(&plist).ok().as_deref() != Some(text.as_str()) {
+                    std::fs::write(&plist, text)?;
+                }
+                Ok(())
+            }
+            (true, None) => Ok(()), // nicht als App gestartet (Entwicklung): nichts eintragen
+            (false, _) => {
+                let _ = std::fs::remove_file(&plist);
+                Ok(())
+            }
+        }
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        let _ = on;
+        Ok(())
+    }
+}
+
 #[cfg(windows)]
-pub use win::*;
+pub use win::{ensure_registered, install_dir, install_self, installed_exe, installed_version, uninstall_files};
 
 #[cfg(windows)]
 mod win {
@@ -197,6 +278,38 @@ mod win {
         Some(String::from_utf16_lossy(&buf[..n]))
     }
 
+    /// Aufgabe "beim Anmelden starten" anlegen bzw. entfernen (schtasks, XML in UTF-16 mit BOM).
+    pub fn set_autostart(on: bool) -> Result<()> {
+        if !on {
+            let _ = crate::platform::quiet("schtasks").args(["/Delete", "/TN", AUTOSTART_TASK, "/F"]).output();
+            return Ok(());
+        }
+        let exe = installed_exe();
+        if !exe.exists() {
+            return Ok(()); // portabel gestartet: kein Autostart
+        }
+        let user = match (std::env::var("USERDOMAIN"), std::env::var("USERNAME")) {
+            (Ok(d), Ok(u)) => format!("{d}\\{u}"),
+            (_, Ok(u)) => u,
+            _ => anyhow::bail!("Benutzername unbekannt"),
+        };
+        let xml = task_xml(&exe.to_string_lossy(), &user);
+        let mut bytes = vec![0xFF, 0xFE];
+        bytes.extend(xml.encode_utf16().flat_map(|c| c.to_le_bytes()));
+        let path = std::env::temp_dir().join("focusguard-autostart.xml");
+        std::fs::write(&path, bytes)?;
+        let out = crate::platform::quiet("schtasks")
+            .args(["/Create", "/F", "/TN", AUTOSTART_TASK, "/XML"])
+            .arg(&path)
+            .output()
+            .context("schtasks nicht startbar")?;
+        let _ = std::fs::remove_file(&path);
+        if !out.status.success() {
+            anyhow::bail!("Autostart nicht eingerichtet: {}", String::from_utf8_lossy(&out.stdout).trim());
+        }
+        Ok(())
+    }
+
     /// Verknüpfungen + Eintrag anlegen bzw. auffrischen (nach Updates stimmt so auch die Version).
     pub fn ensure_registered(exe: &Path) -> Result<()> {
         for lnk in shortcut_paths() {
@@ -221,6 +334,7 @@ mod win {
     /// sobald dieser Prozess beendet ist (eine laufende exe kann sich nicht selbst löschen).
     pub fn uninstall_files() -> Vec<String> {
         let mut errors = Vec::new();
+        let _ = set_autostart(false);
         for lnk in shortcut_paths() {
             if lnk.exists() {
                 if let Err(e) = std::fs::remove_file(&lnk) {
@@ -269,6 +383,7 @@ mod fallback {
     }
     /// Mac: Admin-Helfer + sudoers-Regel entfernen. Die App selbst kommt in den Papierkorb (macht die Oberfläche).
     pub fn uninstall_files() -> Vec<String> {
+        let _ = set_autostart(false);
         #[cfg(target_os = "macos")]
         if let Err(e) = crate::macos::remove_helper() {
             return vec![e];
@@ -308,6 +423,17 @@ mod tests {
         place(&v2, &target).unwrap();
         assert_eq!(std::fs::read(&target).unwrap(), v2);
         assert!(!target.with_file_name("FocusGuard.new.exe").exists());
+    }
+
+    #[test]
+    fn autostart_definitions_are_well_formed() {
+        let x = task_xml(r"C:\Program Files\Focus Guard\FocusGuard.exe", r"PC\emil");
+        assert!(x.contains("<Command>C:\\Program Files\\Focus Guard\\FocusGuard.exe</Command>"), "{x}");
+        assert!(x.contains("<Arguments>--autostart</Arguments>") && x.contains("<RunLevel>HighestAvailable</RunLevel>"));
+        assert!(x.contains("<DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>"), "auch im Akkubetrieb");
+        let p = launch_agent_plist("/Applications/Focus Guard.app");
+        assert!(p.contains("<string>/Applications/Focus Guard.app</string>") && p.contains("<string>--autostart</string>"));
+        assert!(launch_agent_plist("/A&B.app").contains("/A&amp;B.app"), "XML-sicher");
     }
 
     #[test]

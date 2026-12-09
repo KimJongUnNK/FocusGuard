@@ -31,12 +31,21 @@ pub struct FalseAlarmRec {
     pub ts: f64,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct UnlockRec {
+    pub ts: f64,
+    pub domain: String,
+    pub reason: String,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct StatsData {
     pub sessions: Vec<SessionRec>,
     pub phone_events: Vec<PhoneRec>,
     pub false_alarms: Vec<FalseAlarmRec>,
+    /// Freigaben im Zeitplan: wann, welche Seite, mit welchem Grund
+    pub unlocks: Vec<UnlockRec>,
 }
 
 pub struct Stats {
@@ -76,6 +85,15 @@ impl Stats {
         self.save();
     }
 
+    pub fn add_unlock(&mut self, ts: f64, domain: &str, reason: &str) {
+        self.data.unlocks.push(UnlockRec { ts, domain: domain.into(), reason: reason.into() });
+        let n = self.data.unlocks.len();
+        if n > 500 {
+            self.data.unlocks.drain(..n - 500);
+        }
+        self.save();
+    }
+
     pub fn add_false_alarm(&mut self, ts: f64) {
         self.data.false_alarms.push(FalseAlarmRec { ts });
         self.save();
@@ -108,6 +126,8 @@ pub struct Overview {
     pub phone_week: usize,
     pub false_week: usize,
     pub paused_min_week: f64,
+    /// Freigaben mit Grund (Zeitplan) in den letzten 7 Tagen
+    pub unlocks_week: usize,
     /// davon Schneidefokus (Rest: Lernen)
     pub cut_min_week: f64,
     /// Tage in Folge mit Fokus (heute zählt, sobald gelernt; sonst ab gestern)
@@ -119,6 +139,16 @@ pub struct Overview {
 
 /// Lokale Zeitzone in Sekunden östlich von UTC (Windows). Fällt auf UTC zurück.
 pub fn local_offset() -> i64 {
+    // macOS/Linux: direkt über localtime_r. Die time-Bibliothek verweigert die Ortszeit dort in Programmen
+    // mit mehreren Threads (und lieferte dann UTC, also eine Stunde daneben).
+    #[cfg(unix)]
+    unsafe {
+        let t: libc::time_t = libc::time(std::ptr::null_mut());
+        let mut tm: libc::tm = std::mem::zeroed();
+        if !libc::localtime_r(&t, &mut tm).is_null() {
+            return tm.tm_gmtoff as i64;
+        }
+    }
     time::UtcOffset::current_local_offset().map(|o| i64::from(o.whole_seconds())).unwrap_or(0)
 }
 
@@ -161,6 +191,7 @@ impl StatsData {
         }
         o.phone_week = self.phone_events.iter().filter(|p| in_week(p.ts)).count();
         o.false_week = self.false_alarms.iter().filter(|f| in_week(f.ts)).count();
+        o.unlocks_week = self.unlocks.iter().filter(|u| in_week(u.ts)).count();
         o.days = (0..7)
             .rev()
             .map(|back| {
@@ -215,6 +246,7 @@ mod tests {
             ],
             phone_events: vec![PhoneRec { ts: d(0.0, 9.5), dur: 4.0 }, PhoneRec { ts: d(9.0, 11.0), dur: 2.0 }],
             false_alarms: vec![FalseAlarmRec { ts: d(1.0, 23.6) }],
+            unlocks: vec![UnlockRec { ts: d(0.0, 10.0), domain: "youtube.com".into(), reason: "Tutorial".into() }],
         };
         let o = data.overview(now, off);
         assert_eq!(o.days.len(), 7);
@@ -225,7 +257,7 @@ mod tests {
         assert_eq!(o.week_min, 50.0 + 30.0 + 3.0 + 45.0);
         assert_eq!(o.prev_week_min, 120.0);
         assert_eq!((o.sessions_week, o.done_week, o.emergencies_week), (4, 3, 1));
-        assert_eq!((o.phone_week, o.false_week), (1, 1));
+        assert_eq!((o.phone_week, o.false_week, o.unlocks_week), (1, 1, 1));
         assert_eq!(o.paused_min_week, 10.0);
         assert_eq!(o.streak, 2, "heute + gestern; vorgestern nur 3 Min.");
         assert_eq!(o.best_min, 120.0);

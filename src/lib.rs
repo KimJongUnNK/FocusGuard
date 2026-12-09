@@ -13,6 +13,7 @@ pub mod install;
 pub mod paths;
 pub mod platform;
 pub mod selftest;
+pub mod schedule;
 pub mod session;
 pub mod stats;
 pub mod timefmt;

@@ -258,7 +258,15 @@ fn run_app() -> i32 {
     // Erst wgpu (DirectX 12/Vulkan, auch Software-Fallback), sonst OpenGL: Fenster muss auf jedem Rechner aufgehen.
     let started = Arc::new(std::sync::atomic::AtomicBool::new(false));
     // Grafik-Ausgabe: wgpu, nach einem wgpu-Absturz OpenGL (glow). Gemerkt in renderer.txt.
-    let glow = std::fs::read_to_string(renderer_file()).is_ok_and(|s| s.trim() == "glow");
+    // Windows: OpenGL (glow) als Standard. wgpu zeichnete dort Zusatzfenster (Ätsch, Fertig) weiß und stürzte
+    // beim Alarm-Fenster ab; glow ist erprobt und braucht weniger RAM. renderer.txt = "wgpu" erzwingt wgpu
+    // (schreibt der Fallback, wenn OpenGL auf einem Rechner nicht startet).
+    let saved = std::fs::read_to_string(renderer_file()).map(|s| s.trim().to_string()).unwrap_or_default();
+    let glow = match saved.as_str() {
+        "glow" => true,
+        "wgpu" => false,
+        _ => cfg!(windows),
+    };
     let renderer = if glow { eframe::Renderer::Glow } else { eframe::Renderer::Wgpu };
     let options = eframe::NativeOptions { viewport, renderer, centered: true, persist_window: false, ..Default::default() };
     let started2 = started.clone();

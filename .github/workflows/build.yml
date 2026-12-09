@@ -75,6 +75,7 @@ jobs:
           schtasks /Query /TN "Focus Guard" 2>$null | Out-Null
           if ($LASTEXITCODE -eq 0) { throw "Autostart-Aufgabe noch da" }
           "OK: Installieren + Deinstallieren"
+          exit 0  # die letzte schtasks-Abfrage "fehlt" absichtlich: nicht als Fehler werten
 
       - uses: actions/upload-artifact@v4
         with:

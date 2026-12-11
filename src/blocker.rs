@@ -85,7 +85,18 @@ impl HostsBlocker {
         } else {
             data.extend_from_slice(text.as_bytes());
         }
-        std::fs::write(&self.path, data).map_err(|e| {
+        // Windows: Virenscanner oder DNS-Dienst halten die Datei manchmal kurz offen. Ein paar Mal probieren.
+        let mut r = std::fs::write(&self.path, &data);
+        for _ in 0..4 {
+            match &r {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                    std::thread::sleep(std::time::Duration::from_millis(120));
+                    r = std::fs::write(&self.path, &data);
+                }
+                _ => break,
+            }
+        }
+        r.map_err(|e| {
             if e.kind() == std::io::ErrorKind::PermissionDenied {
                 BlockerError("Keine Schreibrechte auf die Hosts-Datei. Focus Guard muss als Administrator laufen.".into())
             } else {
@@ -215,9 +226,11 @@ impl HostsBlocker {
         Ok(true)
     }
 
+    /// DNS-Cache leeren, im Hintergrund: `ipconfig /flushdns` braucht teils über eine Sekunde, und das hier
+    /// läuft im Oberflächen-Thread (sonst steht der Timer kurz).
     fn flush(&self) {
         if self.flush_dns {
-            crate::platform::flush_dns();
+            std::thread::spawn(crate::platform::flush_dns);
         }
     }
 }

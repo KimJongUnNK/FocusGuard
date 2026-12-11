@@ -622,7 +622,13 @@ impl FocusApp {
         };
         let prof = self.ctl.settings.profile;
         let mut items = vec![
-            Item::Header(format!("Focus Guard {ver} · {} · {status}", prof.name())),
+            // Mac: Menü ohne Sekunden-Restzeit, sonst wird es jede Sekunde neu gebaut und ein offenes Menü springt
+            // (die Restzeit steht dort direkt neben dem Symbol). Windows baut das Menü erst beim Rechtsklick.
+            Item::Header(format!(
+                "Focus Guard {ver} · {} · {}",
+                prof.name(),
+                if cfg!(target_os = "macos") { status.split(" · noch").next().unwrap_or(&status) } else { &status }
+            )),
             Item::Sep,
             Item::Action(T_SHOW, "Fenster öffnen".into(), true),
         ];

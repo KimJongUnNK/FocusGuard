@@ -70,6 +70,11 @@ pub struct Controller {
     /// Was der Zeitplan zuletzt in die Hosts-Datei geschrieben hat (None = nichts von ihm)
     sched_applied: Option<Vec<String>>,
     sched_err: bool,
+    /// Letzter fehlgeschlagener Zeitplan-Stand und ab wann wieder probiert wird (nicht in jedem Frame:
+    /// am Mac startet jeder Versuch einen Prozess)
+    sched_retry: Option<(Option<Vec<String>>, Instant)>,
+    /// Timer abgelaufen, Freigeben schlug fehl: ab wann wieder probieren (nicht in jedem Frame)
+    finish_retry: Option<Instant>,
     unlock_tx: Sender<(String, String)>,
     unlock_rx: Receiver<(String, String)>,
 }
@@ -115,6 +120,8 @@ impl Controller {
             sched: Arc::new(std::sync::Mutex::new(Sched::default())),
             sched_applied: None,
             sched_err: false,
+            sched_retry: None,
+            finish_retry: None,
             unlock_tx,
             unlock_rx,
         }
@@ -433,7 +440,7 @@ impl Controller {
                 self.alarm.chime();
             }
         }
-        if self.active() && self.session.expired() {
+        if self.active() && self.session.expired() && self.finish_retry.is_none_or(|t| Instant::now() >= t) {
             self.finish("timer", "");
         }
         self.schedule_tick();
@@ -479,7 +486,8 @@ impl Controller {
             self.sched_applied = None; // die Session bestimmt die Hosts-Datei
             return;
         }
-        if want != self.sched_applied {
+        let wait = self.sched_retry.as_ref().is_some_and(|(w, t)| *w == want && Instant::now() < *t);
+        if want != self.sched_applied && !wait {
             let r = match &want {
                 Some(list) if !list.is_empty() => self.session.blocker.block(list).map(|_| ()),
                 _ if self.sched_applied.is_some() || self.session.blocker.is_blocked() => self.session.blocker.unblock().map(|_| ()),
@@ -489,15 +497,18 @@ impl Controller {
                 Ok(()) => {
                     self.sched_applied = want.clone();
                     self.sched_err = false;
+                    self.sched_retry = None;
                 }
                 Err(e) if !self.sched_err => {
                     self.sched_err = true;
+                    self.sched_retry = Some((want.clone(), Instant::now() + Duration::from_secs(30)));
                     // Mac: der Sperr-Helfer fehlt noch -> einmal einrichten (Passwort-Abfrage von macOS)
                     #[cfg(target_os = "macos")]
                     if self.session.blocker.uses_helper() && !self.session.blocker.can_write() {
                         match crate::macos::setup_helper() {
                             Ok(()) => {
                                 self.sched_err = false;
+                                self.sched_retry = None; // Helfer da: gleich nochmal versuchen
                                 return;
                             }
                             Err(m) => self.error("Zeitplan sperrt nicht", m),
@@ -506,7 +517,7 @@ impl Controller {
                     }
                     self.error("Zeitplan sperrt nicht", e.0);
                 }
-                Err(_) => {}
+                Err(_) => self.sched_retry = Some((want.clone(), Instant::now() + Duration::from_secs(30))),
             }
         }
         // Sperrseite läuft, solange der Zeitplan sperrt
@@ -590,14 +601,19 @@ impl Controller {
         self.end_violation();
         match self.session.finish(reason, note, None) {
             Err(e) => {
-                self.error(
-                    "Seiten bleiben gesperrt",
-                    format!("{} Starte Focus Guard als Administrator neu, dann werden sie freigegeben.", e.0),
-                );
-                self.start_worker();
+                // Meist kurz gesperrt (Virenscanner prüft die Hosts-Datei). Nicht in jedem Frame neu probieren,
+                // sonst hängt die Oberfläche; Meldung nur beim ersten Mal.
+                if self.finish_retry.is_none() {
+                    self.error("Seiten noch gesperrt", format!("{} Focus Guard versucht es alle 10 Sekunden weiter.", e.0));
+                }
+                self.finish_retry = Some(Instant::now() + Duration::from_secs(10));
+                if !self.session.expired() {
+                    self.start_worker(); // Notfall-Abbruch ging schief: Fokus läuft weiter
+                }
                 false
             }
             Ok(sum) => {
+                self.finish_retry = None;
                 self.blockpage = None;
                 self.apps = None;
                 self.app_blocked = None;
@@ -906,6 +922,35 @@ mod tests {
         assert!(c.finish("timer", ""));
         let (_, m) = c.finished.clone().unwrap();
         assert!(!m.contains("Handy"), "{m}");
+    }
+
+    #[test]
+    fn failed_release_at_timer_end_retries_calmly_instead_of_every_frame() {
+        let e = Env::new();
+        let mut c = ctl(&e, ok_cam());
+        c.set_camera(false);
+        assert!(c.start_session(10));
+        let hosts = e.dir.path().join("hosts");
+        let saved = std::fs::read(&hosts).unwrap();
+        // Hosts-Datei kurz nicht lesbar (z. B. vom Virenscanner gesperrt)
+        std::fs::remove_file(&hosts).unwrap();
+        std::fs::create_dir(&hosts).unwrap();
+        e.advance(601.0);
+        let t = Instant::now();
+        for _ in 0..50 {
+            c.poll();
+        }
+        assert!(t.elapsed() < Duration::from_secs(3), "poll darf nicht hängen: {:?}", t.elapsed());
+        assert!(c.active());
+        let errs = c.notices.iter().filter(|n| matches!(n, Notice::Error(t, _) if t == "Seiten noch gesperrt")).count();
+        assert_eq!(errs, 1, "Meldung nur einmal");
+        // Datei wieder da: nächster Versuch gibt frei
+        std::fs::remove_dir(&hosts).unwrap();
+        std::fs::write(&hosts, saved).unwrap();
+        c.finish_retry = Some(Instant::now());
+        c.poll();
+        assert!(!c.active() && !c.session.blocker.is_blocked());
+        assert!(c.finished.is_some());
     }
 
     #[test]

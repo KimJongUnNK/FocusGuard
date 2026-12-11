@@ -126,21 +126,45 @@ mod win {
         Shell_NotifyIconW, NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_INFO, NIM_ADD, NIM_DELETE, NIM_MODIFY, NOTIFYICONDATAW,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
-        AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow, GetCursorPos, GetSystemMetrics,
+        AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow, DispatchMessageW, GetCursorPos,
+        GetMessageW, GetSystemMetrics, PostQuitMessage, TranslateMessage, MSG,
         LoadIconW, LoadImageW, PostMessageW, RegisterClassW, RegisterWindowMessageW, SetForegroundWindow, TrackPopupMenu, HICON,
         IDI_APPLICATION, IMAGE_ICON, LR_DEFAULTCOLOR, MF_GRAYED, MF_SEPARATOR, MF_STRING, SM_CXSMICON, SM_CYSMICON, TPM_BOTTOMALIGN,
-        TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON, WINDOW_EX_STYLE, WM_APP, WM_CONTEXTMENU, WM_LBUTTONUP, WM_NULL, WM_RBUTTONUP,
-        WNDCLASSW, WS_OVERLAPPED,
+        KillTimer, SetTimer, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON, WINDOW_EX_STYLE, WM_APP, WM_CONTEXTMENU, WM_LBUTTONUP, WM_NULL,
+        WM_RBUTTONUP, WM_TIMER, WNDCLASSW, WS_OVERLAPPED,
     };
+    use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 
     const CALLBACK: u32 = WM_APP + 1;
     const ID: u32 = 1;
+    /// Timer für "Symbol nochmal anlegen", solange die Taskleiste es nicht annimmt (z. B. Autostart vor dem Explorer)
+    const RETRY: usize = 1;
+
+    /// Ist das Symbol gerade in der Taskleiste?
+    static ADDED: AtomicBool = AtomicBool::new(false);
+    /// Einmal geladenes Icon. Früher bei jedem Tooltip-Update neu geladen und nie freigegeben: im Fokus jede
+    /// Sekunde ein Windows-Objekt mehr, nach ~2,5 h war das Limit (10.000) voll. Dann fehlte das Tray-Symbol,
+    /// Menüs blieben weiß und die Oberfläche fror ein.
+    static ICON: AtomicIsize = AtomicIsize::new(0);
 
     fn taskbar_created() -> u32 {
         unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) }
     }
 
     fn icon() -> HICON {
+        let cached = ICON.load(Ordering::Relaxed);
+        if cached != 0 {
+            return HICON(cached as *mut _);
+        }
+        let h = load_icon();
+        if !h.is_invalid() {
+            // Bei einem Wettlauf gewinnt das erste; ein zweites wäre nur ein einmaliges Objekt, kein Leck pro Sekunde
+            let _ = ICON.compare_exchange(0, h.0 as isize, Ordering::Relaxed, Ordering::Relaxed);
+        }
+        HICON(ICON.load(Ordering::Relaxed) as *mut _)
+    }
+
+    fn load_icon() -> HICON {
         unsafe {
             let inst = GetModuleHandleW(None).ok();
             let (cx, cy) = (GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON));
@@ -155,7 +179,7 @@ mod win {
         }
     }
 
-    fn data(hwnd: HWND, tip: &str) -> NOTIFYICONDATAW {
+    pub(super) fn data(hwnd: HWND, tip: &str) -> NOTIFYICONDATAW {
         let mut nid = NOTIFYICONDATAW {
             cbSize: std::mem::size_of::<NOTIFYICONDATAW>() as u32,
             hWnd: hwnd,
@@ -171,14 +195,60 @@ mod win {
         nid
     }
 
-    fn add(hwnd: HWND) {
+    /// Symbol anlegen. Klappt das nicht (Taskleiste noch nicht da), alle 2 s nochmal.
+    fn add(hwnd: HWND) -> bool {
         let tip = with(|s| if s.tip.is_empty() { "Focus Guard".to_string() } else { s.tip.clone() });
         unsafe {
-            let _ = Shell_NotifyIconW(NIM_ADD, &data(hwnd, &tip));
+            let nid = data(hwnd, &tip);
+            // Falls noch ein altes Symbol mit derselben ID hängt: erst weg, dann neu
+            let mut ok = Shell_NotifyIconW(NIM_ADD, &nid).as_bool();
+            if !ok {
+                let _ = Shell_NotifyIconW(NIM_DELETE, &nid);
+                ok = Shell_NotifyIconW(NIM_ADD, &nid).as_bool();
+            }
+            ADDED.store(ok, Ordering::SeqCst);
+            if ok {
+                let _ = KillTimer(Some(hwnd), RETRY);
+            } else {
+                SetTimer(Some(hwnd), RETRY, 2000, None);
+            }
+            ok
         }
     }
 
+    #[cfg(test)]
+    pub fn added() -> bool {
+        ADDED.load(Ordering::SeqCst)
+    }
+
+    /// Eigener Thread mit eigener Nachrichtenschleife für das Symbol. Das Rechtsklick-Menü ist modal:
+    /// im Oberflächen-Thread hätte es die App angehalten, solange es offen ist (Timer stand still).
+    static THREAD: std::sync::Mutex<Option<std::thread::JoinHandle<()>>> = std::sync::Mutex::new(None);
+    const QUIT: u32 = WM_APP + 2;
+
     pub fn create() -> Option<HWND> {
+        let (tx, rx) = std::sync::mpsc::channel::<Option<isize>>();
+        let h = std::thread::Builder::new()
+            .name("tray".into())
+            .spawn(move || unsafe {
+                let Some(hwnd) = create_window() else {
+                    let _ = tx.send(None);
+                    return;
+                };
+                let _ = tx.send(Some(hwnd.0 as isize));
+                let mut msg = MSG::default();
+                while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+                    let _ = TranslateMessage(&msg);
+                    DispatchMessageW(&msg);
+                }
+            })
+            .ok()?;
+        let hwnd = rx.recv_timeout(std::time::Duration::from_secs(5)).ok().flatten()?;
+        *THREAD.lock().unwrap_or_else(|p| p.into_inner()) = Some(h);
+        Some(HWND(hwnd as *mut _))
+    }
+
+    fn create_window() -> Option<HWND> {
         unsafe {
             let inst = GetModuleHandleW(None).ok()?;
             let class = w!("FocusGuardTray");
@@ -202,18 +272,27 @@ mod win {
             )
             .ok()?;
             let _ = taskbar_created();
-            add(hwnd);
+            let _ = add(hwnd);
             Some(hwnd)
         }
     }
 
     pub fn update_tip(hwnd: HWND, tip: &str) {
+        if !ADDED.load(Ordering::SeqCst) {
+            return; // der Timer legt es mit dem aktuellen Tooltip an
+        }
         unsafe {
-            let _ = Shell_NotifyIconW(NIM_MODIFY, &data(hwnd, tip));
+            if !Shell_NotifyIconW(NIM_MODIFY, &data(hwnd, tip)).as_bool() {
+                // Symbol ist weg (Explorer abgestürzt, ohne dass "TaskbarCreated" kam): neu anlegen
+                let _ = add(hwnd);
+            }
         }
     }
 
     pub fn notify(hwnd: HWND, title: &str, text: &str) {
+        if !ADDED.load(Ordering::SeqCst) {
+            return;
+        }
         let tip = with(|s| s.tip.clone());
         let mut nid = data(hwnd, &tip);
         nid.uFlags |= NIF_INFO;
@@ -229,11 +308,27 @@ mod win {
         }
     }
 
+    /// Symbol entfernen und den Tray-Thread beenden (Fenster gehört ihm, also dort zerstören).
     pub fn destroy(hwnd: HWND) {
         unsafe {
+            let _ = PostMessageW(Some(hwnd), QUIT, WPARAM(0), LPARAM(0));
+        }
+        if let Some(h) = THREAD.lock().unwrap_or_else(|p| p.into_inner()).take() {
+            let end = std::time::Instant::now() + std::time::Duration::from_secs(2);
+            while !h.is_finished() && std::time::Instant::now() < end {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+        }
+    }
+
+    fn remove(hwnd: HWND) {
+        unsafe {
             let nid = NOTIFYICONDATAW { cbSize: std::mem::size_of::<NOTIFYICONDATAW>() as u32, hWnd: hwnd, uID: ID, ..Default::default() };
+            let _ = KillTimer(Some(hwnd), RETRY);
             let _ = Shell_NotifyIconW(NIM_DELETE, &nid);
+            ADDED.store(false, Ordering::SeqCst);
             let _ = DestroyWindow(hwnd);
+            PostQuitMessage(0);
         }
     }
 
@@ -276,7 +371,16 @@ mod win {
             return LRESULT(0);
         }
         if msg == taskbar_created() {
-            add(hwnd); // Explorer neu gestartet: Symbol wieder anlegen
+            ADDED.store(false, Ordering::SeqCst);
+            let _ = add(hwnd); // Explorer neu gestartet: Symbol wieder anlegen
+            return LRESULT(0);
+        }
+        if msg == QUIT {
+            remove(hwnd);
+            return LRESULT(0);
+        }
+        if msg == WM_TIMER && wp.0 == RETRY {
+            let _ = add(hwnd);
             return LRESULT(0);
         }
         unsafe { DefWindowProcW(hwnd, msg, wp, lp) }
@@ -385,5 +489,28 @@ mod tests {
         push(Event::Show);
         assert_eq!(woke.load(std::sync::atomic::Ordering::SeqCst), 2);
         assert_eq!(with(|s| std::mem::take(&mut s.events)), vec![Event::Cmd(7), Event::Show]);
+    }
+
+    /// Regression: jedes Tooltip-Update hat ein Icon geladen und nie freigegeben (nach Stunden: kein
+    /// Tray-Symbol, weiße Menüs, eingefrorene Oberfläche). Windows-Objekte dürfen nicht mitwachsen.
+    #[cfg(windows)]
+    #[test]
+    fn tooltip_updates_do_not_leak_windows_objects() {
+        use windows::Win32::System::Threading::{GetCurrentProcess, GetGuiResources, GR_GDIOBJECTS, GR_USEROBJECTS};
+        let count = || unsafe { GetGuiResources(GetCurrentProcess(), GR_USEROBJECTS) + GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS) };
+        let hwnd = win::create().expect("Tray-Fenster");
+        let _ = win::added();
+        for i in 0..20 {
+            win::update_tip(hwnd, &format!("warm {i}"));
+        }
+        let before = count();
+        for i in 0..2000 {
+            let tip = format!("Focus Guard · noch {}:{:02}", i / 60, i % 60);
+            win::update_tip(hwnd, &tip);
+            let _ = win::data(hwnd, &tip); // so baut jedes Update seine Daten, auch ohne Taskleiste
+        }
+        let after = count();
+        win::destroy(hwnd);
+        assert!(after <= before + 5, "Windows-Objekte gewachsen: {before} -> {after}");
     }
 }

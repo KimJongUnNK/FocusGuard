@@ -147,6 +147,9 @@ pub fn settings_path() -> PathBuf {
     data_dir().join("settings.json")
 }
 
+/// Aktueller Stand der Erkennungs-Abstimmung (siehe `Settings::tuning`).
+pub const TUNING: u32 = 1;
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct Settings {
@@ -161,6 +164,8 @@ pub struct Settings {
     /// Schneidefokus: gesperrte Apps
     pub cut_app_blocklist: Vec<String>,
     pub camera_index: u32,
+    /// Handy-Erkennung per Kamera. Aus = Fokus nur mit Seiten- und App-Sperre.
+    pub camera_on: bool,
     pub last_duration_min: u32,
     /// Mindest-Konfidenz für "Handy" (0..1)
     pub phone_score: f32,
@@ -189,6 +194,10 @@ pub struct Settings {
     pub unlock_minutes: u32,
     /// Mit dem Computer starten (still im Tray/in der Menüleiste)
     pub autostart: bool,
+    /// Stand der Erkennungs-Abstimmung dieser Datei. Ältere Dateien bekommen beim Laden
+    /// die neuen Werte, sofern sie noch die alten Standardwerte hatten.
+    #[serde(default)]
+    pub tuning: u32,
     /// Nur Tests: wo gelernte Fehlalarme liegen (sonst Datenordner)
     #[serde(skip)]
     pub learned_path: Option<std::path::PathBuf>,
@@ -203,11 +212,12 @@ impl Default for Settings {
             cut_blocklist: DEFAULT_CUT_BLOCKLIST.iter().map(|s| s.to_string()).collect(),
             cut_app_blocklist: crate::apps::DEFAULT_APPS.iter().map(|s| s.to_string()).collect(),
             camera_index: 0,
+            camera_on: true,
             last_duration_min: 45,
-            phone_score: 0.35,
+            phone_score: 0.40,
             phone_score_alone: 0.50,
             require_hand: true,
-            grace_seconds: 2.0,
+            grace_seconds: 4.0,
             clear_seconds: 1.5,
             fps: 4.0,
             https_page: false,
@@ -221,6 +231,7 @@ impl Default for Settings {
             schedule_to: 21 * 60,
             unlock_minutes: 20,
             autostart: true,
+            tuning: TUNING,
             learned_path: None,
         }
     }
@@ -288,6 +299,16 @@ impl Settings {
             self.cut_blocklist = d.cut_blocklist.clone();
         }
         self.last_duration_min = self.last_duration_min.clamp(1, 480);
+        if self.tuning < 1 {
+            // 2.11: Flasche/Hand lösten zu oft aus. Nur alte Standardwerte anheben, eigene bleiben.
+            if self.phone_score == 0.35 {
+                self.phone_score = d.phone_score;
+            }
+            if self.grace_seconds == 2.0 {
+                self.grace_seconds = d.grace_seconds;
+            }
+        }
+        self.tuning = TUNING;
         if !(0.05..=0.99).contains(&self.phone_score) {
             self.phone_score = d.phone_score;
         }
@@ -372,6 +393,28 @@ mod tests {
         assert_eq!(normalize_blocklist(&["YouTube.com", "https://youtube.com/x", "bad"]), ["youtube.com"]);
         let all = expand_all(&["youtube.com", "youtube.com"]);
         assert_eq!(all.len(), 7);
+    }
+
+    #[test]
+    fn old_files_get_new_detection_defaults_but_keep_own_values() {
+        let dir = std::env::temp_dir().join(format!("fg-tune-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("s.json");
+        // Datei von 2.10: alte Standardwerte, kein "tuning"
+        std::fs::write(&p, br#"{"phone_score": 0.35, "grace_seconds": 2.0}"#).unwrap();
+        let l = Settings::load_from(&p);
+        assert_eq!((l.phone_score, l.grace_seconds, l.tuning), (0.40, 4.0, TUNING));
+        assert!(l.camera_on, "Kamera bleibt standardmäßig an");
+        // selbst eingestellte Werte bleiben
+        std::fs::write(&p, br#"{"phone_score": 0.6, "grace_seconds": 1.0}"#).unwrap();
+        let l = Settings::load_from(&p);
+        assert_eq!((l.phone_score, l.grace_seconds), (0.6, 1.0));
+        // nach dem Speichern wird nichts mehr umgestellt
+        let mut l = Settings::load_from(&p);
+        l.grace_seconds = 2.0;
+        l.save_to(&p).unwrap();
+        assert_eq!(Settings::load_from(&p).grace_seconds, 2.0);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -45,6 +45,10 @@ pub struct Controller {
     pub alarm: Alarm,
     opener: Opener,
     worker: Option<CameraWorker>,
+    /// Läuft in diesem Fokus die Handy-Erkennung? (Kamera an und beim Start gefunden)
+    cam_live: bool,
+    /// Lief die Erkennung in diesem Fokus überhaupt mal? (für den Fertig-Text)
+    cam_used: bool,
     tx: Sender<CamEvent>,
     rx: Receiver<CamEvent>,
     wake: Wake,
@@ -97,6 +101,8 @@ impl Controller {
             rx,
             wake,
             probe: None,
+            cam_live: false,
+            cam_used: false,
             violating_since: None,
             https_job: None,
             notices: Vec::new(),
@@ -146,6 +152,8 @@ impl Controller {
                     self.settings.profile = p;
                 }
                 crate::blockpage::set_profile(self.settings.profile);
+                self.cam_live = self.settings.camera_on;
+                self.cam_used = self.cam_live;
                 self.start_services();
                 self.info("Fokus läuft weiter", "Die letzte Session war noch nicht vorbei.");
                 Recovered::Resumed
@@ -195,6 +203,11 @@ impl Controller {
             self.error("Keine Seiten", "Die Liste der gesperrten Seiten ist leer. Trag mindestens eine ein.");
             return false;
         }
+        if !self.settings.camera_on {
+            // Ohne Kamera: sofort los, nur Seiten- und App-Sperre
+            self.begin(minutes.clamp(1, 480), None);
+            return self.active();
+        }
         let (opener, idx, wake) = (self.opener.clone(), self.settings.camera_index, self.wake.clone());
         let h = std::thread::spawn(move || {
             let r = probe(&opener, idx);
@@ -205,11 +218,12 @@ impl Controller {
         true
     }
 
-    fn begin(&mut self, minutes: u32, cam: Result<(), String>) {
-        if let Err(why) = cam {
-            self.error("Kamera nicht verfügbar", why);
-            return;
-        }
+    /// cam: None = Kamera ausgeschaltet, Some(Err) = Kamera gewollt, aber nicht da.
+    fn begin(&mut self, minutes: u32, cam: Option<Result<(), String>>) {
+        let cam_err = match &cam {
+            Some(Err(why)) => Some(why.clone()),
+            _ => None,
+        };
         let list = self.settings.sites().clone();
         crate::blockpage::set_profile(self.settings.profile);
         if let Err(e) = self.session.start_as(minutes, &list, self.settings.profile) {
@@ -218,7 +232,36 @@ impl Controller {
         }
         self.settings.last_duration_min = minutes;
         self.save_settings();
+        self.cam_live = matches!(cam, Some(Ok(())));
+        self.cam_used = self.cam_live;
         self.start_services();
+        if let Some(why) = cam_err {
+            // Fokus läuft trotzdem, nur ohne Handy-Erkennung
+            self.info("Fokus ohne Kamera", format!("{why} Seiten und Apps sind trotzdem gesperrt, nur die Handy-Erkennung fehlt."));
+        }
+    }
+
+    /// Kamera (Handy-Erkennung) an/aus. Einschalten wirkt sofort, auch mitten im Fokus.
+    /// Ausschalten gilt erst ab dem nächsten Fokus: sonst wäre es ein Schlupfloch.
+    pub fn set_camera(&mut self, on: bool) {
+        self.settings.camera_on = on;
+        self.save_settings();
+        if !self.active() {
+            return;
+        }
+        if on && !self.cam_live {
+            self.cam_live = true;
+            if !self.session.paused() {
+                self.start_worker();
+            }
+        } else if !on && self.cam_live {
+            self.info("Kamera bleibt an", "Ausgeschaltet ab dem nächsten Fokus. Diesen ziehst du mit Kamera durch.");
+        }
+    }
+
+    /// Läuft im aktuellen Fokus die Handy-Erkennung?
+    pub fn camera_live(&self) -> bool {
+        self.active() && self.cam_live
     }
 
     fn start_services(&mut self) {
@@ -344,6 +387,10 @@ impl Controller {
     }
 
     fn start_worker(&mut self) {
+        if !self.cam_live {
+            return;
+        }
+        self.cam_used = true;
         // alte Meldungen einer früheren Session verwerfen
         while self.rx.try_recv().is_ok() {}
         self.worker = Some(CameraWorker::start(&self.settings, self.opener.clone(), self.tx.clone(), self.wake.clone()));
@@ -356,7 +403,7 @@ impl Controller {
         if self.probe.as_ref().is_some_and(|(_, h)| h.is_finished()) {
             let (m, h) = self.probe.take().unwrap();
             let r = h.join().unwrap_or_else(|_| Err("Kamera-Check abgestürzt.".into()));
-            self.begin(m, r);
+            self.begin(m, Some(r));
         }
         if self.https_job.as_ref().is_some_and(|h| h.is_finished()) {
             match self.https_job.take().unwrap().join() {
@@ -557,6 +604,7 @@ impl Controller {
                 let mins = ((sum.end - sum.start - sum.paused) / 60.0).round() as i64;
                 if reason == "timer" {
                     let x = match sum.phone_events {
+                        0 if !self.cam_used => String::new(),
                         0 => "Kein einziges Mal am Handy. Stark.".to_string(),
                         1 => "1 Mal am Handy erwischt.".to_string(),
                         n => format!("{n} Mal am Handy erwischt."),
@@ -844,13 +892,47 @@ mod tests {
     }
 
     #[test]
-    fn camera_failure_blocks_nothing() {
+    fn missing_camera_still_starts_focus_without_detection() {
         let e = Env::new();
         let mut c = ctl(&e, Arc::new(|_| Err("Keine Kamera gefunden.".into())));
         assert!(c.start_session(10));
         wait(&mut c, |c| !c.starting());
-        assert!(!c.active() && !c.session.blocker.is_blocked());
-        assert_eq!(c.notices.last(), Some(&Notice::Error("Kamera nicht verfügbar".into(), "Keine Kamera gefunden.".into())));
+        assert!(c.active() && c.session.blocker.is_blocked());
+        assert!(!c.camera_live() && c.worker.is_none());
+        assert!(matches!(c.notices.last(), Some(Notice::Info(t, m)) if t == "Fokus ohne Kamera" && m.contains("Keine Kamera gefunden.")));
+        // Pause/Weiter startet keine Kamera
+        assert!(c.pause() && c.resume());
+        assert!(c.worker.is_none());
+        assert!(c.finish("timer", ""));
+        let (_, m) = c.finished.clone().unwrap();
+        assert!(!m.contains("Handy"), "{m}");
+    }
+
+    #[test]
+    fn camera_off_skips_probe_and_can_be_switched_mid_focus() {
+        let e = Env::new();
+        let opened = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let o2 = opened.clone();
+        let opener: Opener = Arc::new(move |_| {
+            o2.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(Box::new(Blank) as Box<dyn FrameSource>)
+        });
+        let mut c = ctl(&e, opener);
+        c.set_camera(false);
+        assert!(c.start_session(10));
+        assert!(c.active() && !c.starting(), "ohne Kamera sofort aktiv");
+        assert!(!c.camera_live() && c.worker.is_none());
+        assert_eq!(opened.load(std::sync::atomic::Ordering::SeqCst), 0);
+        // Mitten im Fokus einschalten
+        c.set_camera(true);
+        assert!(c.camera_live() && c.worker.is_some());
+        // Ausschalten wirkt erst beim nächsten Fokus (kein Schlupfloch)
+        c.set_camera(false);
+        assert!(c.camera_live() && c.worker.is_some());
+        // gemerkt
+        let saved = Settings::load_from(&e.dir.path().join("settings.json"));
+        assert!(!saved.camera_on);
+        c.finish("timer", "");
     }
 
     #[test]

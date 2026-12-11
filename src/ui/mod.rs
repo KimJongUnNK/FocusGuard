@@ -22,7 +22,7 @@ enum Dialog {
     Sites(Sites),
     Emergency(Emergency),
     Stats(Box<crate::stats::Overview>),
-    Camera { names: Vec<String>, sel: u32 },
+    Camera { names: Vec<String>, sel: u32, on: bool },
 }
 
 struct Toast {
@@ -71,6 +71,7 @@ const T_UPDATE: u32 = 6;
 const T_QUIT: u32 = 7;
 const T_PROFILE: u32 = 9;
 const T_AUTOSTART: u32 = 10;
+const T_CAMERA: u32 = 11;
 #[cfg(target_os = "macos")]
 const T_UNINSTALL: u32 = 8;
 
@@ -470,11 +471,11 @@ impl FocusApp {
                     },
                 }
             }
-            Dialog::Camera { names, sel } => {
-                if let Some(ok) = dialogs::camera(ui, names, sel) {
+            Dialog::Camera { names, sel, on } => {
+                if let Some(ok) = dialogs::camera(ui, names, sel, on) {
                     if ok {
                         self.ctl.settings.camera_index = *sel;
-                        self.ctl.save_settings();
+                        self.ctl.set_camera(*on);
                         self.camera_names = names.clone();
                     }
                     keep = false;
@@ -636,6 +637,12 @@ impl FocusApp {
             };
             items.push(Item::Action(T_PROFILE, other.into(), !self.ctl.starting()));
         }
+        let cam_on = self.ctl.settings.camera_on;
+        items.push(if cam_on && self.ctl.camera_live() {
+            Item::Action(T_CAMERA, "✓ Handy-Erkennung (aus erst nach dem Fokus)".into(), false)
+        } else {
+            Item::Action(T_CAMERA, if cam_on { "✓ Handy-Erkennung (Kamera)".into() } else { "Handy-Erkennung (Kamera)".into() }, true)
+        });
         items.push(Item::Action(T_STATS, "Statistik …".into(), true));
         items.push(Item::Action(T_SITES, "Gesperrte Seiten & Apps …".into(), true));
         items.push(Item::Sep);
@@ -687,6 +694,10 @@ impl FocusApp {
                     std::thread::spawn(move || {
                         let _ = crate::install::set_autostart(on);
                     });
+                }
+                Event::Cmd(T_CAMERA) => {
+                    let on = !self.ctl.settings.camera_on;
+                    self.ctl.set_camera(on);
                 }
                 Event::Cmd(T_PROFILE) if !busy => {
                     self.ctl.settings.profile = match self.ctl.settings.profile {
@@ -805,21 +816,29 @@ impl FocusApp {
     pub fn open_camera(&mut self) {
         self.camera_names = crate::camera::camera_names();
         let sel = self.ctl.settings.camera_index.min(self.camera_names.len().saturating_sub(1) as u32);
-        self.dialogs.push_back(Dialog::Camera { names: self.camera_names.clone(), sel });
+        let on = self.ctl.settings.camera_on;
+        self.dialogs.push_back(Dialog::Camera { names: self.camera_names.clone(), sel, on });
     }
 
-    /// Chip oben links: welche Kamera aufpasst. Klick = andere wählen (nicht während des Fokus).
+    /// Chip oben links: welche Kamera aufpasst (oder "aus"). Klick = wählen / an-aus (nicht während des Fokus).
     fn camera_ui(&mut self, ctx: &egui::Context) {
-        if self.ctl.active() || self.ctl.starting() || self.camera_names.is_empty() {
+        if self.ctl.active() || self.ctl.starting() {
             return;
         }
-        let idx = self.ctl.settings.camera_index as usize;
-        let name = self.camera_names.get(idx).cloned().unwrap_or_else(|| format!("Kamera {}", idx + 1));
-        let short: String = if name.chars().count() > 22 { name.chars().take(21).collect::<String>() + "…" } else { name };
+        let label = if !self.ctl.settings.camera_on {
+            "Kamera: aus".to_string()
+        } else if self.camera_names.is_empty() {
+            "Kamera: keine gefunden".to_string()
+        } else {
+            let idx = self.ctl.settings.camera_index as usize;
+            let name = self.camera_names.get(idx).cloned().unwrap_or_else(|| format!("Kamera {}", idx + 1));
+            let short: String = if name.chars().count() > 22 { name.chars().take(21).collect::<String>() + "…" } else { name };
+            format!("Kamera: {short}")
+        };
         let mut open = false;
         egui::Area::new(Id::unique("fg-camera")).anchor(egui::Align2::LEFT_TOP, egui::vec2(16.0, 16.0)).show(ctx, |ui| {
             ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
-            let r = widgets::chip(ui, &format!("Kamera: {short}"), false).on_hover_text("Klicken: andere Kamera wählen");
+            let r = widgets::chip(ui, &label, false).on_hover_text("Klicken: Handy-Erkennung an/aus, Kamera wählen");
             open = r.clicked();
         });
         if open && self.dialogs.is_empty() {

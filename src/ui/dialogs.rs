@@ -539,11 +539,32 @@ pub fn stats(ui: &mut Ui, o: &crate::stats::Overview) -> bool {
 // ---------- Kamera wählen ----------
 
 /// Kameraliste. Some(true) = übernehmen, Some(false) = abbrechen.
-pub fn camera(ui: &mut Ui, names: &[String], sel: &mut u32) -> Option<bool> {
+pub fn camera(ui: &mut Ui, names: &[String], sel: &mut u32, on: &mut bool) -> Option<bool> {
     ui.set_width(width(ui, 460.0));
-    ui.label(RichText::new("Kamera wählen").font(black(24.0)));
+    ui.label(RichText::new("Kamera").font(black(24.0)));
     super::widgets::rule(ui, 3.0);
-    if names.is_empty() {
+    ui.label(RichText::new("Handy-Erkennung").font(bold(15.0)));
+    ui.horizontal(|ui| {
+        if super::widgets::chip(ui, "An", *on).clicked() {
+            *on = true;
+        }
+        if super::widgets::chip(ui, "Aus", !*on).clicked() {
+            *on = false;
+        }
+    });
+    ui.label(
+        RichText::new(if *on {
+            "Schlägt Alarm, wenn du im Fokus am Handy hängst."
+        } else {
+            "Fokus ohne Kamera: Seiten und Apps sind gesperrt, das Handy wird nicht überwacht."
+        })
+        .font(bold(13.0))
+        .color(MUTE),
+    );
+    ui.add_space(10.0);
+    if !*on {
+        // Kameraliste ausblenden, wenn sie eh nicht benutzt wird
+    } else if names.is_empty() {
         ui.label("Keine Kamera gefunden. Ist eine angeschlossen? Nach dem Anstecken dieses Fenster neu öffnen.");
     } else {
         ui.label(RichText::new("Die Kamera muss dich und deine Hände sehen.").font(bold(13.0)).color(MUTE));
@@ -562,7 +583,7 @@ pub fn camera(ui: &mut Ui, names: &[String], sel: &mut u32) -> Option<bool> {
             r = Some(false);
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if solid_button(ui, "Übernehmen", !names.is_empty()).clicked() {
+            if solid_button(ui, "Übernehmen", !*on || !names.is_empty()).clicked() {
                 r = Some(true);
             }
         });

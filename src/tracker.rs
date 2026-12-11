@@ -21,7 +21,7 @@ pub struct Tracker {
 
 impl Tracker {
     pub fn new(grace: f64, clear: f64) -> Self {
-        Tracker { grace, clear, dropout: 0.8, violating: false, candidate_since: None, last_pos: None, v_start: None }
+        Tracker { grace, clear, dropout: 1.2, violating: false, candidate_since: None, last_pos: None, v_start: None }
     }
 
     pub fn reset(&mut self) {
@@ -87,7 +87,7 @@ mod tests {
     #[test]
     fn short_blip_never_alarms_and_gaps_reset_candidate() {
         let mut t = Tracker::new(2.0, 1.5);
-        assert!(run(&mut t, &[(0.0, true), (0.5, true), (1.0, false), (1.5, false), (2.2, true), (3.0, true)]).is_empty());
+        assert!(run(&mut t, &[(0.0, true), (0.5, true), (1.0, false), (1.5, false), (1.8, false), (2.2, true), (3.0, true)]).is_empty());
         assert!(!t.violating);
         // kurze Aussetzer unter dropout werden überbrückt
         let mut t = Tracker::new(2.0, 1.5);

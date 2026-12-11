@@ -5,8 +5,10 @@
 //! * MediaPipe Palm Detection: findet Handflächen
 //!
 //! "Am Handy" = Handy mit genug Konfidenz UND (eine Hand direkt daran ODER das Handy ist sehr eindeutig).
-//! Eingemessen auf 120 beschrifteten Fotos: tippende Leute 20/24 erkannt, 1 Fehlalarm auf 72 Bildern ohne Handy
-//! (pro Einzelbild; im Betrieb entprellt der Tracker zusätzlich über 2 s).
+//! Eingemessen auf 349 beschrifteten Fotos (State Farm): tippende Leute 58/84 pro Einzelbild erkannt,
+//! 6 Fehlalarme auf 241 Bildern ohne Handy (vorher mit 0,35: 14, davon 10 beim Trinken aus der Flasche).
+//! Flasche und Handy sehen für YOLOX fast gleich aus (beide ~0,8 "cell phone"), deshalb entprellt der
+//! Tracker im Betrieb zusätzlich über 4 s: ein Schluck ist vorbei, bevor der Alarm kommt.
 
 use anyhow::{Context, Result};
 use tract_onnx::prelude::*;
@@ -114,7 +116,7 @@ pub struct Rule {
 
 impl Default for Rule {
     fn default() -> Self {
-        Rule { phone_score: 0.35, phone_score_alone: 0.50, require_hand: true, max_gap: 1.0 }
+        Rule { phone_score: 0.40, phone_score_alone: 0.50, require_hand: true, max_gap: 1.0 }
     }
 }
 
@@ -261,6 +263,10 @@ impl Detector {
     }
 
     pub fn detect_phones(&mut self, img: &Rgb, min_score: f32) -> Result<Vec<Det>> {
+        self.detect_class(img, COCO_CELL_PHONE, min_score)
+    }
+
+    pub fn detect_class(&mut self, img: &Rgb, cls: usize, min_score: f32) -> Result<Vec<Det>> {
         let r = (YOLO_SIZE as f32 / img.h as f32).min(YOLO_SIZE as f32 / img.w as f32);
         let (rw, rh) = ((img.w as f32 * r) as usize, (img.h as f32 * r) as usize);
         let rs = resize_bilinear(img, rw.max(1), rh.max(1));
@@ -283,7 +289,7 @@ impl Detector {
         let mut v = Vec::new();
         for (i, &(gx, gy, s)) in self.grid.iter().enumerate() {
             let row = &o[i * 85..(i + 1) * 85];
-            let score = row[4] * row[5 + COCO_CELL_PHONE];
+            let score = row[4] * row[5 + cls];
             if score < min_score {
                 continue;
             }

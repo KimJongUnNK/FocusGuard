@@ -144,8 +144,17 @@ Mit **Später** sind die Seiten trotzdem gesperrt, der Browser zeigt nur einen V
 </details>
 
 <details>
-<summary><b>„Kamera nicht verfügbar“</b></summary>
+<summary><b>Muss die Kamera an sein?</b></summary>
 
+Nein. Oben links auf **Kamera: …** klicken → Handy-Erkennung **Aus**, oder im Tray/in der Menüleiste
+**Handy-Erkennung (Kamera)** abhaken. Dann sperrt der Fokus nur Seiten und Apps, das Handy wird nicht überwacht.
+Einschalten geht jederzeit, auch mitten im Fokus. Ausschalten gilt erst ab dem nächsten Fokus, sonst wäre es ein Schlupfloch.
+</details>
+
+<details>
+<summary><b>„Fokus ohne Kamera“</b></summary>
+
+Die Kamera war beim Start nicht da. Der Fokus läuft trotzdem, nur ohne Handy-Erkennung.
 Webcam angeschlossen? Unter **Einstellungen → Datenschutz (und Sicherheit) → Kamera** muss der Zugriff für Desktop-Apps erlaubt sein.
 Und keine andere App (Zoom, Teams …) darf die Kamera gerade benutzen.
 </details>
@@ -253,16 +262,21 @@ Zwei kleine Modelle (OpenCV Model Zoo, Apache-2.0), eingebettet in die exe und m
 1. **YOLOX** sucht ein Handy.
 2. **MediaPipe-Handflächen** sucht eine Hand daneben. Nur wenn sie die Entscheidung ändern kann.
 
-Alarm, wenn das Handy (Score ≥ 0,35) eine Hand direkt daneben hat, oder eindeutig ist (Score ≥ 0,50), und zwar
-**2 Sekunden am Stück**. Vorbei ist es nach 1,5 s ohne Handy. Kurze Aussetzer werden überbrückt.
+Alarm, wenn das Handy (Score ≥ 0,40) eine Hand direkt daneben hat, oder eindeutig ist (Score ≥ 0,50), und zwar
+**4 Sekunden am Stück**. Vorbei ist es nach 1,5 s ohne Handy. Kurze Aussetzer (bis 1,2 s) werden überbrückt.
 
-Gemessen auf 120 Fotos (State-Farm-Datensatz, nicht im Repo):
+Gemessen pro Einzelbild auf 349 Fotos (State-Farm-Datensatz, nicht im Repo):
 
-| | Treffer |
-|---|---|
-| Tippen am Handy | 20 von 24 |
-| Handy am Ohr | 5 von 24 |
-| Fehlalarm ohne Handy | 1 von 72 |
+| | bis 2.10 | ab 2.11 |
+|---|---|---|
+| Tippen am Handy | 60 von 84 | 58 von 84 |
+| Handy am Ohr | 5 von 24 | 3 von 24 |
+| Fehlalarm: Trinken aus Flasche/Becher | 10 von 72 | 5 von 72 |
+| Fehlalarm: sonst (Hand im Gesicht, Haare, Radio …) | 4 von 169 | 1 von 169 |
+
+Flasche und Handy sehen für das Modell fast gleich aus. Den Rest erledigen die 4 Sekunden: ein Schluck ist vorbei,
+bevor der Alarm kommt. Wer länger am Handy hängt, wird trotzdem erwischt, weil das Handy dann über viele Bilder hinweg
+gesehen wird. Bleibt trotzdem ein Fehlalarm: **Fehlalarm**-Knopf drücken, Focus Guard merkt sich das Ding.
 
 #### Grenzen, ehrlich
 - **Die Kamera muss das Handy sehen.** Im Schoß oder unter dem Tisch sieht sie nichts. Webcam so ausrichten,

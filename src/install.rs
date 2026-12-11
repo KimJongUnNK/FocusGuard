@@ -335,6 +335,7 @@ mod win {
     pub fn uninstall_files() -> Vec<String> {
         let mut errors = Vec::new();
         let _ = set_autostart(false);
+        crate::clock::restore();
         for lnk in shortcut_paths() {
             if lnk.exists() {
                 if let Err(e) = std::fs::remove_file(&lnk) {

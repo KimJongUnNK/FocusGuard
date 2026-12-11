@@ -194,6 +194,8 @@ pub struct Settings {
     pub unlock_minutes: u32,
     /// Mit dem Computer starten (still im Tray/in der Menüleiste)
     pub autostart: bool,
+    /// Im Fokus die Uhr unten rechts in der Taskleiste ausblenden (Windows)
+    pub hide_clock: bool,
     /// Stand der Erkennungs-Abstimmung dieser Datei. Ältere Dateien bekommen beim Laden
     /// die neuen Werte, sofern sie noch die alten Standardwerte hatten.
     #[serde(default)]
@@ -231,6 +233,7 @@ impl Default for Settings {
             schedule_to: 21 * 60,
             unlock_minutes: 20,
             autostart: true,
+            hide_clock: true,
             tuning: TUNING,
             learned_path: None,
         }

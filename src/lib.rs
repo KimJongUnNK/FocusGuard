@@ -6,6 +6,7 @@ pub mod blocker;
 pub mod blockpage;
 pub mod camera;
 pub mod certs;
+pub mod clock;
 pub mod config;
 pub mod controller;
 pub mod detector;

@@ -72,6 +72,7 @@ const T_QUIT: u32 = 7;
 const T_PROFILE: u32 = 9;
 const T_AUTOSTART: u32 = 10;
 const T_CAMERA: u32 = 11;
+const T_CLOCK: u32 = 12;
 #[cfg(target_os = "macos")]
 const T_UNINSTALL: u32 = 8;
 
@@ -649,6 +650,10 @@ impl FocusApp {
         } else {
             Item::Action(T_CAMERA, if cam_on { "✓ Handy-Erkennung (Kamera)".into() } else { "Handy-Erkennung (Kamera)".into() }, true)
         });
+        if crate::clock::supported() {
+            let on = self.ctl.settings.hide_clock;
+            items.push(Item::Action(T_CLOCK, if on { "✓ Uhr im Fokus ausblenden".into() } else { "Uhr im Fokus ausblenden".into() }, true));
+        }
         items.push(Item::Action(T_STATS, "Statistik …".into(), true));
         items.push(Item::Action(T_SITES, "Gesperrte Seiten & Apps …".into(), true));
         items.push(Item::Sep);
@@ -700,6 +705,10 @@ impl FocusApp {
                     std::thread::spawn(move || {
                         let _ = crate::install::set_autostart(on);
                     });
+                }
+                Event::Cmd(T_CLOCK) => {
+                    let on = !self.ctl.settings.hide_clock;
+                    self.ctl.set_hide_clock(on);
                 }
                 Event::Cmd(T_CAMERA) => {
                     let on = !self.ctl.settings.camera_on;

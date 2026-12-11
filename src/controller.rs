@@ -75,6 +75,8 @@ pub struct Controller {
     sched_retry: Option<(Option<Vec<String>>, Instant)>,
     /// Timer abgelaufen, Freigeben schlug fehl: ab wann wieder probieren (nicht in jedem Frame)
     finish_retry: Option<Instant>,
+    /// Wann die Taskleisten-Uhr zuletzt nachversteckt wurde
+    clock_check: Instant,
     unlock_tx: Sender<(String, String)>,
     unlock_rx: Receiver<(String, String)>,
 }
@@ -122,6 +124,7 @@ impl Controller {
             sched_err: false,
             sched_retry: None,
             finish_retry: None,
+            clock_check: Instant::now(),
             unlock_tx,
             unlock_rx,
         }
@@ -162,15 +165,37 @@ impl Controller {
                 self.cam_live = self.settings.camera_on;
                 self.cam_used = self.cam_live;
                 self.start_services();
+                self.apply_clock();
                 self.info("Fokus läuft weiter", "Die letzte Session war noch nicht vorbei.");
                 Recovered::Resumed
             }
             Ok(Recovered::Expired) => {
+                crate::clock::restore();
                 self.info("Fokus vorbei", "Die Session ist abgelaufen. Die Seiten sind wieder frei.");
                 Recovered::Expired
             }
-            Ok(r) => r,
+            Ok(r) => {
+                crate::clock::restore(); // Absturz in einem Fokus: Uhr wieder einblenden
+                r
+            }
         }
+    }
+
+    /// Uhr unten rechts: im Fokus aus (wenn eingestellt), sonst wie vorher.
+    fn apply_clock(&mut self) {
+        if self.active() && self.settings.hide_clock {
+            crate::clock::hide();
+        } else {
+            crate::clock::restore();
+        }
+        self.clock_check = Instant::now();
+    }
+
+    /// Uhr im Fokus ausblenden an/aus. Wirkt sofort.
+    pub fn set_hide_clock(&mut self, on: bool) {
+        self.settings.hide_clock = on;
+        self.save_settings();
+        self.apply_clock();
     }
 
     pub fn active(&self) -> bool {
@@ -242,6 +267,7 @@ impl Controller {
         self.cam_live = matches!(cam, Some(Ok(())));
         self.cam_used = self.cam_live;
         self.start_services();
+        self.apply_clock();
         if let Some(why) = cam_err {
             // Fokus läuft trotzdem, nur ohne Handy-Erkennung
             self.info("Fokus ohne Kamera", format!("{why} Seiten und Apps sind trotzdem gesperrt, nur die Handy-Erkennung fehlt."));
@@ -440,6 +466,11 @@ impl Controller {
                 self.alarm.chime();
             }
         }
+        if self.active() && self.settings.hide_clock && self.clock_check.elapsed() >= Duration::from_secs(5) {
+            // Explorer-Neustart bringt die Uhr unter Windows 10 zurück
+            crate::clock::keep_hidden();
+            self.clock_check = Instant::now();
+        }
         if self.active() && self.session.expired() && self.finish_retry.is_none_or(|t| Instant::now() >= t) {
             self.finish("timer", "");
         }
@@ -614,6 +645,7 @@ impl Controller {
             }
             Ok(sum) => {
                 self.finish_retry = None;
+                crate::clock::restore();
                 self.blockpage = None;
                 self.apps = None;
                 self.app_blocked = None;

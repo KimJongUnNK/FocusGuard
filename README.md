@@ -144,6 +144,15 @@ Mit **Später** sind die Seiten trotzdem gesperrt, der Browser zeigt nur einen V
 </details>
 
 <details>
+<summary><b>Wo ist die Uhr unten rechts hin?</b></summary>
+
+Im Fokus blendet Focus Guard die Uhr in der Taskleiste aus, damit du nicht ständig draufschaust. Die Restzeit siehst du
+im Fenster. Nach dem Fokus ist sie wieder da, genau wie vorher eingestellt (auch nach einem Absturz beim nächsten Start
+und beim Deinstallieren). Abschalten: Rechtsklick aufs Tray-Symbol → **Uhr im Fokus ausblenden**.
+Windows 11 ab 22H2 über die Einstellung „Uhrzeit und Datum im Infobereich anzeigen“, Windows 10 direkt an der Taskleiste.
+</details>
+
+<details>
 <summary><b>Muss die Kamera an sein?</b></summary>
 
 Nein. Oben links auf **Kamera: …** klicken → Handy-Erkennung **Aus**, oder im Tray/in der Menüleiste

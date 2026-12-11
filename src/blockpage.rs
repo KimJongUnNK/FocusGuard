@@ -185,6 +185,11 @@ fn http(body: &str, ctype: &str, head_only: bool) -> Vec<u8> {
 }
 
 
+/// Ersetzt den Service Worker einer gesperrten Seite und meldet ihn ab.
+const KILL_SW: &str = "self.addEventListener('install',()=>self.skipWaiting());\n\
+self.addEventListener('activate',e=>e.waitUntil(self.registration.unregister()\n\
+.then(()=>self.clients.matchAll({type:'window'})).then(cs=>Promise.all(cs.map(c=>c.navigate(c.url).catch(()=>{}))))));\n";
+
 /// Liest die Anfrage (Kopfzeilen max. 16 KB, Inhalt max. 4 KB) und antwortet: Sperrseite, Status oder Freigabe.
 fn serve<S: Read + Write>(s: &mut S, gate: &Gate) {
     let mut buf = Vec::with_capacity(2048);
@@ -233,6 +238,11 @@ fn serve<S: Read + Write>(s: &mut S, gate: &Gate) {
         http(&j, "application/json", false)
     } else if path == STATUS_PATH {
         http(&status_json(&st), "application/json", method == "HEAD")
+    } else if header("service-worker").is_some_and(|v| v.eq_ignore_ascii_case("script")) {
+        // Seiten wie YouTube haben einen Service Worker mit Offline-Kopie: der Browser zeigt dann deren
+        // "Du bist offline" statt der Sperrseite. Beim Update-Check holt er das Skript von uns: ein Skript,
+        // das sich selbst abmeldet und die offenen Tabs neu lädt. Danach kommt die Sperrseite.
+        http(KILL_SW, "application/javascript; charset=utf-8", method == "HEAD")
     } else {
         http(&render_state(&st), "text/html; charset=utf-8", method == "HEAD")
     };
@@ -463,6 +473,19 @@ mod tests {
         assert!(head.contains("Content-Length") && !head.contains("<html"));
         srv.stop();
         assert!(TcpStream::connect_timeout(&format!("127.0.0.1:{port}").parse().unwrap(), Duration::from_millis(500)).is_err());
+    }
+
+    #[test]
+    fn service_worker_update_gets_self_destructing_script() {
+        let mut srv = BlockPageServer::start(Arc::new(|| 1200.0), None, 0, 0);
+        let port = srv.http_port.unwrap();
+        let r = get(port, "GET /sw.js HTTP/1.1\r\nHost: www.youtube.com\r\nService-Worker: script\r\n\r\n");
+        assert!(r.starts_with("HTTP/1.1 200") && r.contains("application/javascript") && r.contains("no-store"), "{r}");
+        assert!(r.contains("unregister()") && !r.contains("<html"));
+        // normale Anfrage auf dieselbe Datei: Sperrseite wie immer
+        let r = get(port, "GET /sw.js HTTP/1.1\r\nHost: www.youtube.com\r\n\r\n");
+        assert!(r.contains("<html"));
+        srv.stop();
     }
 
     #[test]

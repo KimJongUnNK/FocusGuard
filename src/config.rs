@@ -196,6 +196,10 @@ pub struct Settings {
     pub autostart: bool,
     /// Im Fokus die Uhr unten rechts in der Taskleiste ausblenden (Windows)
     pub hide_clock: bool,
+    /// Fertig-Ton
+    pub finish_sound: crate::alarm::Sound,
+    /// So lange läuft der Fertig-Ton: 0 = einmal, Sekunden, `alarm::UNTIL_CLICK` = bis zum Klick
+    pub finish_secs: u32,
     /// Stand der Erkennungs-Abstimmung dieser Datei. Ältere Dateien bekommen beim Laden
     /// die neuen Werte, sofern sie noch die alten Standardwerte hatten.
     #[serde(default)]
@@ -234,6 +238,8 @@ impl Default for Settings {
             unlock_minutes: 20,
             autostart: true,
             hide_clock: true,
+            finish_sound: crate::alarm::Sound::Pling,
+            finish_secs: 0,
             tuning: TUNING,
             learned_path: None,
         }

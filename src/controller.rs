@@ -462,10 +462,10 @@ impl Controller {
         if self.active() && self.session.pause_left().is_some_and(|l| l <= 0.0) {
             self.resume();
             self.info("Pause vorbei", format!("{} Min. sind um, der Timer läuft weiter.", (crate::session::MAX_PAUSE_SECS / 60.0) as u32));
-            if self.settings.alarm_sound {
-                self.alarm.chime();
-            }
+            // kurzer Hinweis im gewählten Ton, einmal
+            self.alarm.play_sound(self.settings.finish_sound, 0);
         }
+        self.alarm.tick();
         if self.active() && self.settings.hide_clock && self.clock_check.elapsed() >= Duration::from_secs(5) {
             // Explorer-Neustart bringt die Uhr unter Windows 10 zurück
             crate::clock::keep_hidden();
@@ -661,9 +661,7 @@ impl Controller {
                     let serie = if streak >= 2 { format!(" {streak} Tage in Folge gelernt!") } else { String::new() };
                     self.finished =
                         Some(("FERTIG!".into(), format!("{mins} Min. {} geschafft. {x}{serie} Seiten und Apps sind wieder frei.", self.settings.profile.name())));
-                    if self.settings.alarm_sound {
-                        self.alarm.chime();
-                    }
+                    self.alarm.play_sound(self.settings.finish_sound, self.settings.finish_secs);
                 } else {
                     self.info("Fokus abgebrochen", format!("Nach {mins} Min. Die Seiten sind wieder frei."));
                 }

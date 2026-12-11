@@ -23,6 +23,7 @@ enum Dialog {
     Emergency(Emergency),
     Stats(Box<crate::stats::Overview>),
     Camera { names: Vec<String>, sel: u32, on: bool },
+    Sound { sound: crate::alarm::Sound, secs: u32 },
 }
 
 struct Toast {
@@ -73,6 +74,7 @@ const T_PROFILE: u32 = 9;
 const T_AUTOSTART: u32 = 10;
 const T_CAMERA: u32 = 11;
 const T_CLOCK: u32 = 12;
+const T_SOUND: u32 = 13;
 #[cfg(target_os = "macos")]
 const T_UNINSTALL: u32 = 8;
 
@@ -482,6 +484,28 @@ impl FocusApp {
                     keep = false;
                 }
             }
+            Dialog::Sound { sound, secs } => {
+                match dialogs::sound(ui, sound, secs) {
+                    dialogs::SoundAction::None => {}
+                    dialogs::SoundAction::Preview(s) => {
+                        // nicht mitten in einen Handy-Alarm reinspielen
+                        if self.ctl.violation_secs().is_none() {
+                            self.ctl.alarm.play_sound(s, 0);
+                        }
+                    }
+                    dialogs::SoundAction::Close(save) => {
+                        if self.ctl.violation_secs().is_none() {
+                            self.ctl.alarm.stop();
+                        }
+                        if save {
+                            self.ctl.settings.finish_sound = *sound;
+                            self.ctl.settings.finish_secs = *secs;
+                            self.ctl.save_settings();
+                        }
+                        keep = false;
+                    }
+                }
+            }
             Dialog::Stats(o) => {
                 if dialogs::stats(ui, o) {
                     keep = false;
@@ -655,6 +679,7 @@ impl FocusApp {
             items.push(Item::Action(T_CLOCK, if on { "✓ Uhr im Fokus ausblenden".into() } else { "Uhr im Fokus ausblenden".into() }, true));
         }
         items.push(Item::Action(T_STATS, "Statistik …".into(), true));
+        items.push(Item::Action(T_SOUND, format!("Fertig-Ton: {} …", self.ctl.settings.finish_sound.name()), true));
         items.push(Item::Action(T_SITES, "Gesperrte Seiten & Apps …".into(), true));
         items.push(Item::Sep);
         items.push(match &available {
@@ -705,6 +730,12 @@ impl FocusApp {
                     std::thread::spawn(move || {
                         let _ = crate::install::set_autostart(on);
                     });
+                }
+                Event::Cmd(T_SOUND) => {
+                    self.show_window(ctx);
+                    if self.dialogs.is_empty() {
+                        self.open_sound();
+                    }
                 }
                 Event::Cmd(T_CLOCK) => {
                     let on = !self.ctl.settings.hide_clock;
@@ -861,6 +892,11 @@ impl FocusApp {
         }
     }
 
+    pub fn open_sound(&mut self) {
+        let (sound, secs) = (self.ctl.settings.finish_sound, self.ctl.settings.finish_secs);
+        self.dialogs.push_back(Dialog::Sound { sound, secs });
+    }
+
     pub fn open_stats(&mut self) {
         let o = self.ctl.session.stats.data.overview(crate::session::now(), crate::stats::local_offset());
         self.dialogs.push_back(Dialog::Stats(Box::new(o)));
@@ -1012,6 +1048,10 @@ impl FocusApp {
                 if widgets::link(&mut dock_ui, "Statistik", false).clicked() && self.dialogs.is_empty() {
                     self.open_stats();
                 }
+                dock_ui.add_space(2.0);
+                if widgets::link(&mut dock_ui, "Fertig-Ton", false).clicked() && self.dialogs.is_empty() {
+                    self.open_sound();
+                }
             }
             // Tastatur: Enter/Leertaste startet, Pfeile ändern die Dauer (nicht beim Tippen)
             let typing = ctx.memory(|m| m.focused().is_some()) || std::mem::take(&mut self.swallow_keys);
@@ -1112,6 +1152,9 @@ impl FocusApp {
         if close {
             self.ctl.finished = None;
             self.finished_shown = false;
+            if self.ctl.alarm.chiming {
+                self.ctl.alarm.stop(); // Fertig-Ton "bis ich klicke" / läuft noch
+            }
         }
     }
 

@@ -144,6 +144,14 @@ Mit **Später** sind die Seiten trotzdem gesperrt, der Browser zeigt nur einen V
 </details>
 
 <details>
+<summary><b>Kann ich den Fertig-Ton ändern?</b></summary>
+
+Ja: **Fertig-Ton** unten auf dem Startbildschirm (oder im Tray/in der Menüleiste). Sechs Töne (Pling, Glocke, Gong, Marimba,
+Fanfare, Wecker) oder **Aus**, Klick = anhören. Dazu wie lange: einmal, 5 s, 10 s, 30 s, 1 Min. oder bis du klickst.
+Das Fertig-Fenster wegklicken macht ihn sofort aus.
+</details>
+
+<details>
 <summary><b>Wo ist die Uhr unten rechts hin?</b></summary>
 
 Im Fokus blendet Focus Guard die Uhr in der Taskleiste aus, damit du nicht ständig draufschaust. Die Restzeit siehst du

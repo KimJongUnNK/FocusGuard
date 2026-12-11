@@ -591,6 +591,67 @@ pub fn camera(ui: &mut Ui, names: &[String], sel: &mut u32, on: &mut bool) -> Op
     r
 }
 
+// ---------- Fertig-Ton ----------
+
+pub enum SoundAction {
+    None,
+    /// Ton zum Anhören abspielen
+    Preview(crate::alarm::Sound),
+    /// Fenster zu; true = übernehmen
+    Close(bool),
+}
+
+pub fn sound(ui: &mut Ui, sel: &mut crate::alarm::Sound, secs: &mut u32) -> SoundAction {
+    use crate::alarm::{Sound, DURATIONS};
+    ui.set_width(width(ui, 460.0));
+    ui.label(RichText::new("Fertig-Ton").font(black(24.0)));
+    super::widgets::rule(ui, 3.0);
+    let mut act = SoundAction::None;
+    ui.label(RichText::new("Welcher Ton").font(bold(15.0)));
+    ui.label(RichText::new("Klicken zum Anhören.").font(bold(13.0)).color(MUTE));
+    ui.add_space(4.0);
+    ui.horizontal_wrapped(|ui| {
+        for s in Sound::ALL {
+            if super::widgets::chip(ui, s.name(), *sel == s).clicked() {
+                *sel = s;
+                act = SoundAction::Preview(s);
+            }
+        }
+    });
+    ui.add_space(12.0);
+    ui.add_enabled_ui(*sel != Sound::Aus, |ui| {
+        ui.label(RichText::new("Wie lange").font(bold(15.0)));
+        ui.add_space(4.0);
+        ui.horizontal_wrapped(|ui| {
+            for (v, label) in DURATIONS {
+                if super::widgets::chip(ui, label, *secs == v).clicked() {
+                    *secs = v;
+                }
+            }
+        });
+        ui.label(
+            RichText::new(if *secs == 0 {
+                "Spielt einmal."
+            } else {
+                "Wiederholt sich so lange. Fenster \"Fertig\" wegklicken macht ihn sofort aus."
+            })
+            .font(bold(13.0))
+            .color(MUTE),
+        );
+    });
+    ui.add_space(10.0);
+    ui.horizontal(|ui| {
+        if ghost_button(ui, "Abbrechen", true).clicked() {
+            act = SoundAction::Close(false);
+        }
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if solid_button(ui, "Übernehmen", true).clicked() {
+                act = SoundAction::Close(true);
+            }
+        });
+    });
+    act
+}
 
 #[cfg(test)]
 mod stats_tests {

@@ -262,6 +262,9 @@ impl Controller {
             self.error("Seiten nicht gesperrt", e.0);
             return;
         }
+        if self.settings.mega {
+            self.session.set_mega(true);
+        }
         self.settings.last_duration_min = minutes;
         self.save_settings();
         self.cam_live = matches!(cam, Some(Ok(())));
@@ -290,6 +293,20 @@ impl Controller {
         } else if !on && self.cam_live {
             self.info("Kamera bleibt an", "Ausgeschaltet ab dem nächsten Fokus. Diesen ziehst du mit Kamera durch.");
         }
+    }
+
+    /// Läuft gerade ein Mega-Fokus?
+    pub fn mega(&self) -> bool {
+        self.active() && self.session.mega()
+    }
+
+    /// Mega-Fokus für den nächsten Start an/aus (nicht mitten im Fokus).
+    pub fn set_mega(&mut self, on: bool) {
+        if self.active() || self.starting() {
+            return;
+        }
+        self.settings.mega = on;
+        self.save_settings();
     }
 
     /// Läuft im aktuellen Fokus die Handy-Erkennung?
@@ -346,8 +363,13 @@ impl Controller {
     fn start_app_guard(&mut self) {
         self.apps = None;
         while self.app_rx.try_recv().is_ok() {}
-        self.apps = Some(crate::apps::AppGuard::start(
-            self.settings.apps().clone(),
+        let mode = if self.session.mega() {
+            crate::apps::Mode::AllowOnly(self.settings.mega_apps.clone())
+        } else {
+            crate::apps::Mode::Block(self.settings.apps().clone())
+        };
+        self.apps = Some(crate::apps::AppGuard::start_mode(
+            mode,
             crate::apps::SystemProcs,
             Duration::from_millis(800),
             self.app_tx.clone(),
@@ -981,6 +1003,30 @@ mod tests {
         c.poll();
         assert!(!c.active() && !c.session.blocker.is_blocked());
         assert!(c.finished.is_some());
+    }
+
+    #[test]
+    fn mega_focus_is_remembered_survives_restart_and_locks_its_switch() {
+        let e = Env::new();
+        let mut c = ctl(&e, ok_cam());
+        c.set_camera(false);
+        c.set_mega(true);
+        assert!(c.start_session(10));
+        assert!(c.mega());
+        c.set_mega(false); // mitten im Fokus: geht nicht
+        assert!(c.settings.mega && c.mega());
+        // App stürzt ab / Update: neue Instanz macht im Mega-Fokus weiter
+        c.shutdown();
+        drop(c);
+        let mut c2 = ctl(&e, ok_cam());
+        assert_eq!(c2.recover(), Recovered::Resumed);
+        assert!(c2.mega());
+        assert!(c2.finish("emergency", "Notfall"));
+        assert!(!c2.mega());
+        // danach normaler Fokus möglich
+        c2.set_mega(false);
+        assert!(c2.start_session(5) && !c2.mega());
+        c2.finish("timer", "");
     }
 
     #[test]

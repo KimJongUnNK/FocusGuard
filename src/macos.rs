@@ -173,6 +173,28 @@ pub fn parse_ps(text: &str) -> Vec<(u32, String)> {
         .collect()
 }
 
+/// Normale Programme mit Dock-Symbol (pid, Name). Hintergrunddienste und Menüleisten-Helfer fehlen hier.
+pub fn gui_apps() -> Vec<(u32, String)> {
+    use objc2_app_kit::{NSApplicationActivationPolicy, NSWorkspace};
+    let ws = NSWorkspace::sharedWorkspace();
+    let apps = ws.runningApplications();
+    let mut out = Vec::new();
+    for app in apps.iter() {
+        if app.activationPolicy() != NSApplicationActivationPolicy::Regular {
+            continue;
+        }
+        let pid = app.processIdentifier();
+        if pid <= 0 {
+            continue;
+        }
+        let name = app.localizedName().map(|n| n.to_string()).unwrap_or_default();
+        if !name.is_empty() {
+            out.push((pid as u32, name));
+        }
+    }
+    out
+}
+
 pub fn kill(pid: u32) -> bool {
     unsafe { libc::kill(pid as libc::pid_t, libc::SIGKILL) == 0 }
 }

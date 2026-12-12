@@ -23,6 +23,7 @@ pub mod tracker;
 pub mod learn;
 #[cfg(target_os = "macos")]
 pub mod macos;
+pub mod mega;
 pub mod ui;
 pub mod update;
 mod testutil;

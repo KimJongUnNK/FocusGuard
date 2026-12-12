@@ -29,6 +29,9 @@ pub struct State {
     /// Fokus-Art (alte session.json ohne Feld = Lernen)
     #[serde(default)]
     pub profile: crate::config::Profile,
+    /// Mega-Fokus: nur erlaubte Apps, Focus Guard im Vollbild
+    #[serde(default)]
+    pub mega: bool,
 }
 
 /// Längste Pause am Stück. Danach läuft der Timer von selbst weiter.
@@ -119,6 +122,19 @@ impl FocusSession {
         self.state.as_ref().map(|s| s.profile)
     }
 
+    /// Läuft ein Mega-Fokus?
+    pub fn mega(&self) -> bool {
+        self.state.as_ref().is_some_and(|s| s.mega)
+    }
+
+    /// Laufenden Fokus als Mega-Fokus markieren (übersteht Absturz und Update).
+    pub fn set_mega(&mut self, on: bool) {
+        if let Some(s) = self.state.as_mut() {
+            s.mega = on;
+        }
+        self.persist();
+    }
+
     pub fn paused(&self) -> bool {
         self.state.as_ref().is_some_and(|s| s.paused_at.is_some())
     }
@@ -183,6 +199,7 @@ impl FocusSession {
             paused_total: 0.0,
             pauses: 0,
             profile,
+            mega: false,
         });
         self.persist();
         Ok(())

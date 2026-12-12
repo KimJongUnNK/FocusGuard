@@ -79,6 +79,40 @@ pub trait Procs: Send + 'static {
     /// (pid, exe-Name)
     fn list(&mut self) -> Vec<(u32, String)>;
     fn kill(&mut self, pid: u32) -> bool;
+    /// Nur Apps mit sichtbarem Fenster (Windows) bzw. normale Programme mit Dock-Symbol (Mac).
+    /// Hintergrunddienste (WLAN, Bluetooth, Audio, Treiber) tauchen hier nie auf.
+    fn apps(&mut self) -> Vec<(u32, String)> {
+        Vec::new()
+    }
+}
+
+/// Mega-Fokus: Programme, die immer laufen dürfen, auch wenn sie nicht in der Liste stehen.
+/// Systemeinstellungen bleiben für WLAN und Bluetooth offen. Store-Apps laufen unter Windows alle im
+/// ApplicationFrameHost (auch die Einstellungen): der bleibt, bis Teil 2 sie einzeln schließt.
+const MEGA_ALWAYS: &[&str] = &[
+    "systemsettings", "applicationframehost", "lockapp", "searchapp", "logonui", "consent", "credentialuibroker",
+    "focusguard", "focus guard", "system settings", "systemuiserver", "notificationcenter", "coreautha", "securityagent",
+    "universalaccessauthwarn", "bluetoothuiserver", "wifiagent",
+];
+
+/// Darf diese App im Mega-Fokus laufen?
+pub fn mega_allowed(process: &str, allow: &[String]) -> bool {
+    let stem = process.to_lowercase();
+    let stem = stem.strip_suffix(".exe").unwrap_or(&stem).trim();
+    PROTECTED.contains(&stem) || MEGA_ALWAYS.contains(&stem) || matches_any(stem, allow)
+}
+
+fn matches_any(stem: &str, list: &[String]) -> bool {
+    list.iter().any(|e| stem == e.as_str() || stem.strip_prefix(e.as_str()).is_some_and(|r| r.starts_with('.') || r.starts_with(' ')))
+}
+
+/// Was die App-Sperre tut.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Mode {
+    /// Diese Apps beenden
+    Block(Vec<String>),
+    /// Mega-Fokus: alle sichtbaren Apps beenden, außer diesen
+    AllowOnly(Vec<String>),
 }
 
 pub struct AppGuard {
@@ -88,19 +122,43 @@ pub struct AppGuard {
 
 impl AppGuard {
     /// Prüft alle `every`, beendet Treffer und meldet den Anzeigenamen über `tx`.
-    pub fn start(list: Vec<String>, mut procs: impl Procs, every: Duration, tx: Sender<String>, wake: Arc<dyn Fn() + Send + Sync>) -> Self {
+    pub fn start(list: Vec<String>, procs: impl Procs, every: Duration, tx: Sender<String>, wake: Arc<dyn Fn() + Send + Sync>) -> Self {
+        Self::start_mode(Mode::Block(list), procs, every, tx, wake)
+    }
+
+    pub fn start_mode(mode: Mode, mut procs: impl Procs, every: Duration, tx: Sender<String>, wake: Arc<dyn Fn() + Send + Sync>) -> Self {
         let stop = Arc::new(AtomicBool::new(false));
         let st = stop.clone();
         let own = std::process::id();
         let thread = std::thread::spawn(move || {
+            let mut first = true;
             while !st.load(Ordering::SeqCst) {
-                if !list.is_empty() {
+                if let Mode::AllowOnly(allow) = &mode {
+                    let mut hit: Option<String> = None;
+                    for (pid, name) in procs.apps() {
+                        if pid == own || pid <= 4 || mega_allowed(&name, allow) {
+                            continue;
+                        }
+                        if procs.kill(pid) && hit.is_none() {
+                            hit = normalize_app(&name).map(|n| display_name(&n));
+                        }
+                    }
+                    // Erste Runde schließt beim Start alles auf einmal: dafür kein "Ätsch"
+                    if let (Some(h), false) = (hit, first) {
+                        let _ = tx.send(h);
+                        wake();
+                    }
+                    first = false;
+                } else if let Mode::Block(list) = &mode {
+                    if list.is_empty() {
+                        // nichts zu tun
+                    } else {
                     let mut hit: Option<String> = None;
                     for (pid, name) in procs.list() {
                         if pid == own || pid <= 4 {
                             continue;
                         }
-                        if let Some(e) = matches(&name, &list) {
+                        if let Some(e) = matches(&name, list) {
                             if procs.kill(pid) && hit.is_none() {
                                 hit = Some(display_name(e));
                             }
@@ -109,6 +167,7 @@ impl AppGuard {
                     if let Some(h) = hit {
                         let _ = tx.send(h);
                         wake();
+                    }
                     }
                 }
                 let end = std::time::Instant::now() + every;
@@ -172,6 +231,87 @@ impl Procs for SystemProcs {
             ok
         }
     }
+
+    /// Prozesse mit sichtbarem, normalem Fenster (keine Werkzeug-Fenster, keine versteckten Store-Fenster,
+    /// nicht Desktop und Taskleiste).
+    fn apps(&mut self) -> Vec<(u32, String)> {
+        if cfg!(test) {
+            return Vec::new(); // Tests beenden nie echte Programme (die CI läuft auf echtem Windows)
+        }
+        win_apps::visible()
+    }
+}
+
+#[cfg(windows)]
+mod win_apps {
+    use windows::core::BOOL;
+    use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, RECT};
+    use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
+    use windows::Win32::System::Threading::{OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, GetClassNameW, GetWindow, GetWindowLongW, GetWindowRect, GetWindowTextLengthW, GetWindowThreadProcessId,
+        IsWindowVisible, GWL_EXSTYLE, GW_OWNER, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
+    };
+
+    const SHELL: &[&str] = &["Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd"];
+
+    unsafe extern "system" fn each(h: HWND, lp: LPARAM) -> BOOL {
+        let out = unsafe { &mut *(lp.0 as *mut Vec<u32>) };
+        unsafe {
+            if !IsWindowVisible(h).as_bool() || GetWindowTextLengthW(h) == 0 {
+                return BOOL(1);
+            }
+            if GetWindow(h, GW_OWNER).is_ok_and(|o| !o.is_invalid()) {
+                return BOOL(1);
+            }
+            // Werkzeug-Fenster, Overlays (Grafiktreiber, Aufnahme-Tools) und Fenster ohne Fokus sind keine "Apps"
+            let ex = GetWindowLongW(h, GWL_EXSTYLE) as u32;
+            if ex & (WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0) != 0 || ex & (WS_EX_LAYERED.0 | WS_EX_TRANSPARENT.0) == (WS_EX_LAYERED.0 | WS_EX_TRANSPARENT.0) {
+                return BOOL(1);
+            }
+            let mut r = RECT::default();
+            if GetWindowRect(h, &mut r).is_err() || r.right - r.left < 80 || r.bottom - r.top < 50 {
+                return BOOL(1);
+            }
+            let mut cloaked = 0u32;
+            if DwmGetWindowAttribute(h, DWMWA_CLOAKED, &mut cloaked as *mut u32 as *mut _, 4).is_ok() && cloaked != 0 {
+                return BOOL(1);
+            }
+            let mut cls = [0u16; 64];
+            let n = GetClassNameW(h, &mut cls) as usize;
+            if SHELL.contains(&String::from_utf16_lossy(&cls[..n]).as_str()) {
+                return BOOL(1);
+            }
+            let mut pid = 0u32;
+            GetWindowThreadProcessId(h, Some(&mut pid));
+            if pid != 0 && !out.contains(&pid) {
+                out.push(pid);
+            }
+        }
+        BOOL(1)
+    }
+
+    fn exe_name(pid: u32) -> Option<String> {
+        unsafe {
+            let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+            let mut buf = [0u16; 1024];
+            let mut len = buf.len() as u32;
+            let r = QueryFullProcessImageNameW(h, PROCESS_NAME_WIN32, windows::core::PWSTR(buf.as_mut_ptr()), &mut len);
+            let _ = CloseHandle(h);
+            r.ok()?;
+            let full = String::from_utf16_lossy(&buf[..len as usize]);
+            crate::mega::remember(&full); // Start-Knöpfe im Mega-Fokus finden die App später
+            full.rsplit('\\').next().map(str::to_string)
+        }
+    }
+
+    pub fn visible() -> Vec<(u32, String)> {
+        let mut pids: Vec<u32> = Vec::new();
+        unsafe {
+            let _ = EnumWindows(Some(each), LPARAM(&mut pids as *mut Vec<u32> as isize));
+        }
+        pids.into_iter().filter_map(|p| exe_name(p).map(|n| (p, n))).collect()
+    }
 }
 
 /// Mac: `ps` lesen, mit SIGKILL beenden.
@@ -182,6 +322,13 @@ impl Procs for SystemProcs {
     }
     fn kill(&mut self, pid: u32) -> bool {
         crate::macos::kill(pid)
+    }
+    fn apps(&mut self) -> Vec<(u32, String)> {
+        // Tests beenden nie echte Programme
+        if cfg!(test) {
+            return Vec::new();
+        }
+        crate::macos::gui_apps()
     }
 }
 
@@ -244,6 +391,42 @@ mod tests {
             v.retain(|p| p.0 != pid);
             v.len() < n
         }
+        fn apps(&mut self) -> Vec<(u32, String)> {
+            self.0.lock().unwrap().clone()
+        }
+    }
+
+    #[test]
+    fn mega_closes_everything_but_allowed_and_system_apps() {
+        let procs = Arc::new(Mutex::new(vec![
+            (100, "chrome.exe".to_string()),
+            (101, "Claude.exe".to_string()),
+            (102, "Spotify.exe".to_string()),
+            (103, "explorer.exe".to_string()),
+            (104, "SystemSettings.exe".to_string()),
+            (105, "Discord".to_string()),
+            (106, "Google Chrome Helper".to_string()),
+        ]));
+        let (tx, rx) = std::sync::mpsc::channel();
+        let allow = vec!["claude".to_string(), "spotify".to_string()];
+        let mut g = AppGuard::start_mode(Mode::AllowOnly(allow), Fake(procs.clone()), Duration::from_millis(20), tx, Arc::new(|| {}));
+        std::thread::sleep(Duration::from_millis(200));
+        // Start: alles auf einmal zu, ohne "Ätsch"
+        assert!(rx.try_recv().is_err());
+        let left: Vec<String> = procs.lock().unwrap().iter().map(|p| p.1.clone()).collect();
+        assert_eq!(left, ["Claude.exe", "Spotify.exe", "explorer.exe", "SystemSettings.exe"]);
+        // später geöffnet: zu, mit Meldung
+        procs.lock().unwrap().push((107, "WhatsApp.exe".into()));
+        assert_eq!(rx.recv_timeout(Duration::from_secs(2)).unwrap(), "WhatsApp");
+        g.stop();
+    }
+
+    #[test]
+    fn mega_allow_matching() {
+        let a = vec!["claude".to_string(), "spotify".to_string()];
+        assert!(mega_allowed("Claude.exe", &a) && mega_allowed("Spotify", &a) && mega_allowed("Claude Helper", &a));
+        assert!(mega_allowed("Finder", &a) && mega_allowed("System Settings", &a) && mega_allowed("FocusGuard.exe", &a));
+        assert!(!mega_allowed("chrome.exe", &a) && !mega_allowed("ClaudeFake", &a) && !mega_allowed("Safari", &a));
     }
 
     #[test]

@@ -144,6 +144,17 @@ Mit **Später** sind die Seiten trotzdem gesperrt, der Browser zeigt nur einen V
 </details>
 
 <details>
+<summary><b>Was ist der Mega-Fokus?</b></summary>
+
+Unten beim Start **Mega** antippen. Dann laufen nur noch **Claude, Spotify/SpotiFast und Focus Guard**
+(dazu die Systemeinstellungen für WLAN und Bluetooth). Alle anderen Programme werden beim Start geschlossen, also vorher speichern.
+Wer später eins öffnet, bekommt es sofort wieder zu. Focus Guard füllt den ganzen Bildschirm, mit Timer, Start-Knöpfen für die
+erlaubten Apps und WLAN/Bluetooth. Schließen geht nicht; raus nur, wenn der Timer fertig ist, oder über den Notausstieg.
+WLAN, Bluetooth, Ton und alles im Hintergrund laufen normal weiter (es werden nur Programme mit Fenster geschlossen).
+Erlaubte Apps stehen in `settings.json` unter `mega_apps`.
+</details>
+
+<details>
 <summary><b>Kann ich den Fertig-Ton ändern?</b></summary>
 
 Ja: **Fertig-Ton** unten auf dem Startbildschirm (oder im Tray/in der Menüleiste). Sechs Töne (Pling, Glocke, Gong, Marimba,

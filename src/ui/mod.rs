@@ -24,6 +24,7 @@ enum Dialog {
     Stats(Box<crate::stats::Overview>),
     Camera { names: Vec<String>, sel: u32, on: bool },
     Sound { sound: crate::alarm::Sound, secs: u32 },
+    MegaConfirm(u32),
 }
 
 struct Toast {
@@ -46,6 +47,9 @@ pub struct FocusApp {
     https_supported: bool,
     update: crate::update::Shared,
     finished_shown: bool,
+    /// Mega-Fokus-Ansicht (Vollbild) aktiv; wann zuletzt geprüft, ob jemand sie weggeklickt hat
+    mega_shown: bool,
+    mega_check: Instant,
     update_manual: bool,
     /// Update installiert: Schließen ist erlaubt, auch mitten im Fokus (die neue Version macht weiter)
     updating: bool,
@@ -116,6 +120,8 @@ impl FocusApp {
             https_supported: cfg!(any(windows, target_os = "macos")),
             update: Arc::new(std::sync::Mutex::new(crate::update::State::Idle)),
             finished_shown: false,
+            mega_shown: false,
+            mega_check: Instant::now(),
             update_manual: false,
             updating: false,
             tray: None,
@@ -141,6 +147,10 @@ impl FocusApp {
         // Beim ersten Start einmal die https-Sperrseite anbieten
         if self.https_supported && !self.ctl.settings.https_page && !self.ctl.settings.https_prompted {
             self.dialogs.push_back(Dialog::HttpsConsent { then_start: Some(self.minutes) });
+            return;
+        }
+        if self.ctl.settings.mega {
+            self.dialogs.push_back(Dialog::MegaConfirm(self.minutes));
             return;
         }
         self.ctl.start_session(self.minutes);
@@ -437,6 +447,22 @@ impl FocusApp {
                     }
                     if let Some(m) = *then_start {
                         self.ctl.start_session(m);
+                    }
+                }
+            }
+            Dialog::MegaConfirm(m) => {
+                let names: Vec<String> = crate::mega::launchers(&self.ctl.settings.mega_apps).into_iter().map(|l| l.label).collect();
+                let text = format!(
+                    "Nur noch {} und Focus Guard laufen. Alle anderen Programme werden jetzt geschlossen, \
+                     ungespeicherte Arbeit geht verloren: vorher speichern!\n\n\
+                     Raus kommst du erst, wenn der Timer ({}) fertig ist, oder über den Notausstieg. WLAN und Bluetooth gehen weiter.",
+                    names.join(", "),
+                    fmt_minutes(*m)
+                );
+                if let Some(yes) = dialogs::ask(ui, "Mega-Fokus starten?", &text, "Los", "Abbrechen") {
+                    keep = false;
+                    if yes {
+                        self.ctl.start_session(*m);
                     }
                 }
             }
@@ -835,12 +861,13 @@ impl FocusApp {
     fn profile_switch(&mut self, ui: &mut Ui) {
         use crate::config::Profile;
         let font = bold(14.0);
-        let widths: Vec<f32> = Profile::ALL
+        let mut widths: Vec<f32> = Profile::ALL
             .iter()
             .map(|p| ui.painter().layout_no_wrap(p.name().to_string(), font.clone(), INK).size().x + 28.0)
             .collect();
+        widths.push(ui.painter().layout_no_wrap("Mega".to_string(), font.clone(), INK).size().x + 28.0);
         let gap = 8.0;
-        let total: f32 = widths.iter().sum::<f32>() + gap;
+        let total: f32 = widths.iter().sum::<f32>() + gap * (widths.len() - 1) as f32 + 8.0;
         let w = ui.available_width();
         ui.allocate_ui_with_layout(vec2(w, 32.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
             ui.add_space(((w - total) / 2.0).max(0.0));
@@ -856,7 +883,74 @@ impl FocusApp {
                     self.ctl.save_settings();
                 }
             }
+            ui.add_space(8.0);
+            let mega = self.ctl.settings.mega;
+            let tip = "Mega-Fokus: nur Claude, Spotify und Focus Guard. Alles andere wird geschlossen, Focus Guard im Vollbild.";
+            if widgets::chip(ui, "Mega", mega).on_hover_text(tip).clicked() && self.dialogs.is_empty() {
+                self.ctl.set_mega(!mega);
+            }
         });
+    }
+
+    /// Mega-Fokus: Start-Knöpfe der erlaubten Apps, WLAN und Bluetooth. Die einzigen Wege aus diesem "System".
+    fn mega_bar(&mut self, ui: &mut Ui) {
+        let launchers = crate::mega::launchers(&self.ctl.settings.mega_apps);
+        let font = bold(14.0);
+        let mut labels: Vec<String> = launchers.iter().map(|l| l.label.clone()).collect();
+        labels.push("WLAN".into());
+        labels.push("Bluetooth".into());
+        let gap = 8.0;
+        let total: f32 = labels.iter().map(|t| ui.painter().layout_no_wrap(t.clone(), font.clone(), INK).size().x + 28.0).sum::<f32>()
+            + gap * (labels.len().saturating_sub(1)) as f32;
+        let w = ui.available_width();
+        let mut clicked: Option<usize> = None;
+        ui.allocate_ui_with_layout(vec2(w, 32.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+            ui.add_space(((w - total) / 2.0).max(0.0));
+            ui.spacing_mut().item_spacing.x = gap;
+            for (i, t) in labels.iter().enumerate() {
+                if widgets::chip(ui, t, false).clicked() {
+                    clicked = Some(i);
+                }
+            }
+        });
+        match clicked {
+            Some(i) if i < launchers.len() => {
+                if let Err(e) = crate::mega::launch(&launchers[i]) {
+                    self.ctl.notices.push(Notice::Error("Nicht gestartet".into(), e));
+                }
+            }
+            Some(i) => crate::mega::open_network(i > launchers.len()),
+            None => {}
+        }
+    }
+
+    /// Vollbild an/aus passend zum Mega-Fokus; weggeklickt (minimiert) -> wieder her.
+    fn mega_window(&mut self, ctx: &egui::Context) {
+        let mega = self.ctl.mega();
+        if mega && !self.mega_shown {
+            self.mega_shown = true;
+            self.show_window(ctx);
+            // Mac: eigener Vollbild-Bereich wäre ein eigener Schreibtisch, auf dem Claude & Co. fehlen. Daher maximiert.
+            if cfg!(target_os = "macos") {
+                ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(true));
+            } else {
+                ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(true));
+            }
+        } else if !mega && self.mega_shown {
+            self.mega_shown = false;
+            if cfg!(target_os = "macos") {
+                ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(false));
+            } else {
+                ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(false));
+            }
+        }
+        if mega && self.mega_check.elapsed() >= Duration::from_secs(2) {
+            self.mega_check = Instant::now();
+            let (min, vis) = ctx.input(|i| (i.viewport().minimized, self.hidden));
+            if min == Some(true) || vis {
+                self.show_window(ctx);
+            }
+        }
     }
 
     pub fn open_camera(&mut self) {
@@ -970,8 +1064,12 @@ impl FocusApp {
         }
         self.tray_ui(ctx);
         // Schließen: mit Tray ins Tray verstecken (läuft weiter), ohne Tray im Fokus nur minimieren
+        self.mega_window(ctx);
         if ctx.input(|i| i.viewport().close_requested()) {
-            if self.tray.is_some() && !self.quitting && !self.updating {
+            if self.ctl.mega() && !self.updating {
+                // Mega-Fokus: Fenster bleibt. Raus nur über Timer oder Notausstieg.
+                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            } else if self.tray.is_some() && !self.quitting && !self.updating {
                 ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
                 ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
                 self.hidden = true;
@@ -1029,6 +1127,10 @@ impl FocusApp {
                     .font(bold(13.0))
                     .color(MUTE),
                 );
+                if self.ctl.mega() {
+                    dock_ui.add_space(10.0);
+                    self.mega_bar(&mut dock_ui);
+                }
                 dock_ui.add_space(14.0);
                 if widgets::link(&mut dock_ui, "Notausstieg", true).clicked() && self.dialogs.is_empty() {
                     let mins = (self.ctl.session.remaining() / 60.0).ceil() as u32;

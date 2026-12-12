@@ -17,6 +17,9 @@ pub const DEFAULT_CUT_BLOCKLIST: &[&str] = &[
     "9gag.com", "linkedin.com", "bsky.app",
 ];
 
+/// Mega-Fokus: erlaubte Apps ab Werk (SpotiFast ist ein Spotify-Client)
+pub const DEFAULT_MEGA_APPS: &[&str] = &["claude", "spotify", "spotifast"];
+
 /// Fokus-Art: bestimmt Sperrliste, Apps und Texte ("Weiter lernen!" / "Weiter schneiden!").
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
@@ -196,6 +199,10 @@ pub struct Settings {
     pub autostart: bool,
     /// Im Fokus die Uhr unten rechts in der Taskleiste ausblenden (Windows)
     pub hide_clock: bool,
+    /// Mega-Fokus beim nächsten Start (nur erlaubte Apps, Vollbild)
+    pub mega: bool,
+    /// Mega-Fokus: diese Apps dürfen laufen (Focus Guard und Systemeinstellungen immer)
+    pub mega_apps: Vec<String>,
     /// Fertig-Ton
     pub finish_sound: crate::alarm::Sound,
     /// So lange läuft der Fertig-Ton: 0 = einmal, Sekunden, `alarm::UNTIL_CLICK` = bis zum Klick
@@ -238,6 +245,8 @@ impl Default for Settings {
             unlock_minutes: 20,
             autostart: true,
             hide_clock: true,
+            mega: false,
+            mega_apps: DEFAULT_MEGA_APPS.iter().map(|s| s.to_string()).collect(),
             finish_sound: crate::alarm::Sound::Pling,
             finish_secs: 0,
             tuning: TUNING,
@@ -304,6 +313,7 @@ impl Settings {
         }
         self.cut_blocklist = normalize_blocklist(&self.cut_blocklist);
         self.cut_app_blocklist = crate::apps::normalize_apps(&self.cut_app_blocklist);
+        self.mega_apps = crate::apps::normalize_apps(&self.mega_apps);
         if self.cut_blocklist.is_empty() {
             self.cut_blocklist = d.cut_blocklist.clone();
         }

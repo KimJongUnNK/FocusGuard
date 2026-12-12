@@ -2,6 +2,7 @@
 
 pub mod alarm;
 pub mod apps;
+pub mod awake;
 pub mod blocker;
 pub mod blockpage;
 pub mod camera;

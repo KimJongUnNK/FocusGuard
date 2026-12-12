@@ -77,6 +77,8 @@ pub struct Controller {
     finish_retry: Option<Instant>,
     /// Wann die Taskleisten-Uhr zuletzt nachversteckt wurde
     clock_check: Instant,
+    /// Mega-Fokus: Laptop und Bildschirm wach halten
+    pub awake: crate::awake::Awake,
     unlock_tx: Sender<(String, String)>,
     unlock_rx: Receiver<(String, String)>,
 }
@@ -125,6 +127,7 @@ impl Controller {
             sched_retry: None,
             finish_retry: None,
             clock_check: Instant::now(),
+            awake: crate::awake::Awake::default(),
             unlock_tx,
             unlock_rx,
         }
@@ -488,6 +491,8 @@ impl Controller {
             self.alarm.play_sound(self.settings.finish_sound, 0);
         }
         self.alarm.tick();
+        let mega = self.mega();
+        self.awake.set(mega); // im Mega-Fokus kein Ruhezustand
         if self.active() && self.settings.hide_clock && self.clock_check.elapsed() >= Duration::from_secs(5) {
             // Explorer-Neustart bringt die Uhr unter Windows 10 zurück
             crate::clock::keep_hidden();
@@ -1021,8 +1026,12 @@ mod tests {
         let mut c2 = ctl(&e, ok_cam());
         assert_eq!(c2.recover(), Recovered::Resumed);
         assert!(c2.mega());
+        c2.poll();
+        assert!(c2.awake.is_on(), "Mega-Fokus hält wach");
         assert!(c2.finish("emergency", "Notfall"));
         assert!(!c2.mega());
+        c2.poll();
+        assert!(!c2.awake.is_on());
         // danach normaler Fokus möglich
         c2.set_mega(false);
         assert!(c2.start_session(5) && !c2.mega());

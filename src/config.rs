@@ -18,10 +18,10 @@ pub const DEFAULT_CUT_BLOCKLIST: &[&str] = &[
 ];
 
 /// Mega-Fokus: erlaubte Apps ab Werk (SpotiFast ist ein Spotify-Client)
-pub const DEFAULT_MEGA_APPS: &[&str] = &["claude", "spotify", "spotifast"];
+pub const DEFAULT_MEGA_APPS: &[&str] = &["claude", "spotify", "spotifast", "brave"];
 /// Mega-Fokus beim Schneiden: dazu Filmora. "wondershare" deckt auch Filmoras Hilfsprogramme ab
 /// (Export, Player, Updater heißen alle "Wondershare …").
-pub const DEFAULT_MEGA_CUT_APPS: &[&str] = &["claude", "spotify", "spotifast", "filmora", "wondershare"];
+pub const DEFAULT_MEGA_CUT_APPS: &[&str] = &["claude", "spotify", "spotifast", "brave", "filmora", "wondershare"];
 
 /// Fokus-Art: bestimmt Sperrliste, Apps und Texte ("Weiter lernen!" / "Weiter schneiden!").
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -154,7 +154,7 @@ pub fn settings_path() -> PathBuf {
 }
 
 /// Aktueller Stand der Erkennungs-Abstimmung (siehe `Settings::tuning`).
-pub const TUNING: u32 = 1;
+pub const TUNING: u32 = 2;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
@@ -333,6 +333,14 @@ impl Settings {
             self.cut_blocklist = d.cut_blocklist.clone();
         }
         self.last_duration_min = self.last_duration_min.clamp(1, 480);
+        if self.tuning < 2 {
+            // 2.14.2: Brave im Mega-Fokus erlaubt (gesperrt bleiben die Seiten der Fokus-Art)
+            for l in [&mut self.mega_apps, &mut self.mega_cut_apps] {
+                if !l.iter().any(|a| a == "brave") {
+                    l.push("brave".into());
+                }
+            }
+        }
         if self.tuning < 1 {
             // 2.11: Flasche/Hand lösten zu oft aus. Nur alte Standardwerte anheben, eigene bleiben.
             if self.phone_score == 0.35 {
@@ -443,6 +451,12 @@ mod tests {
         std::fs::write(&p, br#"{"phone_score": 0.6, "grace_seconds": 1.0}"#).unwrap();
         let l = Settings::load_from(&p);
         assert_eq!((l.phone_score, l.grace_seconds), (0.6, 1.0));
+        // Brave kommt in beide Mega-Listen, auch in gespeicherte von 2.14
+        assert!(l.mega_apps.contains(&"brave".to_string()) && l.mega_cut_apps.contains(&"brave".to_string()));
+        std::fs::write(&p, br#"{"tuning": 1, "mega_apps": ["claude"], "mega_cut_apps": ["claude", "filmora"]}"#).unwrap();
+        let m = Settings::load_from(&p);
+        assert_eq!(m.mega_apps, ["claude", "brave"]);
+        assert_eq!(m.mega_cut_apps, ["claude", "filmora", "brave"]);
         // nach dem Speichern wird nichts mehr umgestellt
         let mut l = Settings::load_from(&p);
         l.grace_seconds = 2.0;

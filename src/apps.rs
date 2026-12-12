@@ -430,6 +430,7 @@ mod tests {
         let cut: Vec<String> = crate::config::DEFAULT_MEGA_CUT_APPS.iter().map(|s| s.to_string()).collect();
         assert!(mega_allowed("Wondershare Filmora.exe", &cut) && mega_allowed("Filmora.exe", &cut) && mega_allowed("Wondershare NativePush.exe", &cut));
         assert!(mega_allowed("spotifast.exe", &cut) && !mega_allowed("Wondershare Filmora.exe", &a));
+        assert!(mega_allowed("brave.exe", &cut) && mega_allowed("Brave Browser", &cut));
     }
 
     #[test]

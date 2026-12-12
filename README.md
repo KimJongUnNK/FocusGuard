@@ -146,7 +146,7 @@ Mit **Später** sind die Seiten trotzdem gesperrt, der Browser zeigt nur einen V
 <details>
 <summary><b>Was ist der Mega-Fokus?</b></summary>
 
-Unten beim Start **Mega** antippen. Dann laufen nur noch **Claude, Spotify/SpotiFast und Focus Guard**
+Unten beim Start **Mega** antippen. Dann laufen nur noch **Claude, Brave, Spotify/SpotiFast und Focus Guard** (in Brave bleiben die Seiten deiner Fokus-Art gesperrt)
 (dazu die Systemeinstellungen für WLAN und Bluetooth). Alle anderen Programme werden beim Start geschlossen, also vorher speichern.
 Wer später eins öffnet, bekommt es sofort wieder zu. Focus Guard füllt den ganzen Bildschirm, mit Timer, Start-Knöpfen für die
 erlaubten Apps und WLAN/Bluetooth. Schließen geht nicht; raus nur, wenn der Timer fertig ist, oder über den Notausstieg.

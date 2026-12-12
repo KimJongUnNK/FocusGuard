@@ -39,6 +39,7 @@ pub fn launchers(allow: &[String]) -> Vec<Launcher> {
 pub fn mac_app_names(id: &str) -> Vec<String> {
     match id {
         "claude" => vec!["Claude".into()],
+        "brave" => vec!["Brave Browser".into()],
         "spotify" => vec!["Spotify".into()],
         "spotifast" => vec!["SpotiFast".into()],
         "filmora" | "wondershare" => vec!["Wondershare Filmora Mac".into(), "Wondershare Filmora".into(), "Filmora".into()],
@@ -88,6 +89,11 @@ fn known_paths(id: &str) -> Vec<PathBuf> {
     let mut v = Vec::new();
     let (local, roaming, pf) = (env("LOCALAPPDATA"), env("APPDATA"), env("ProgramFiles"));
     match id {
+        "brave" => {
+            for base in [&local, &pf].into_iter().flatten() {
+                v.push(base.join("BraveSoftware").join("Brave-Browser").join("Application").join("brave.exe"));
+            }
+        }
         "claude" => {
             if let Some(l) = &local {
                 v.push(l.join("AnthropicClaude").join("claude.exe"));

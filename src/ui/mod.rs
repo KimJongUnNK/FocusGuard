@@ -885,7 +885,7 @@ impl FocusApp {
             }
             ui.add_space(8.0);
             let mega = self.ctl.settings.mega;
-            let tip = "Mega-Fokus: nur Claude, Spotify und Focus Guard (beim Schneiden dazu Filmora). Alles andere wird geschlossen, Focus Guard im Vollbild.";
+            let tip = "Mega-Fokus: nur Claude, Brave, Spotify und Focus Guard (beim Schneiden dazu Filmora). Alles andere wird geschlossen, Focus Guard im Vollbild.";
             if widgets::chip(ui, "Mega", mega).on_hover_text(tip).clicked() && self.dialogs.is_empty() {
                 self.ctl.set_mega(!mega);
             }

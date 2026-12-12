@@ -18,6 +18,8 @@ pub const DEFAULT_CUT_BLOCKLIST: &[&str] = &[
 ];
 
 /// Mega-Fokus: erlaubte Apps ab Werk (SpotiFast ist ein Spotify-Client)
+/// Mega-Fokus: Startseite in Brave
+pub const DEFAULT_MEGA_BRAVE_URL: &str = "https://claude.ai/artifact/DyBRimJKoa8cQKM9EWdK1j";
 pub const DEFAULT_MEGA_APPS: &[&str] = &["claude", "spotify", "spotifast", "brave"];
 /// Mega-Fokus beim Schneiden: dazu Filmora. "wondershare" deckt auch Filmoras Hilfsprogramme ab
 /// (Export, Player, Updater heißen alle "Wondershare …").
@@ -208,6 +210,8 @@ pub struct Settings {
     pub mega_apps: Vec<String>,
     /// Mega-Fokus beim Schneiden: dazu das Schnittprogramm
     pub mega_cut_apps: Vec<String>,
+    /// Mega-Fokus: diese Seite öffnet sich, sobald Brave aufgeht (leer = nichts)
+    pub mega_brave_url: String,
     /// Fertig-Ton
     pub finish_sound: crate::alarm::Sound,
     /// So lange läuft der Fertig-Ton: 0 = einmal, Sekunden, `alarm::UNTIL_CLICK` = bis zum Klick
@@ -253,6 +257,7 @@ impl Default for Settings {
             mega: false,
             mega_apps: DEFAULT_MEGA_APPS.iter().map(|s| s.to_string()).collect(),
             mega_cut_apps: DEFAULT_MEGA_CUT_APPS.iter().map(|s| s.to_string()).collect(),
+            mega_brave_url: DEFAULT_MEGA_BRAVE_URL.to_string(),
             finish_sound: crate::alarm::Sound::Pling,
             finish_secs: 0,
             tuning: TUNING,
@@ -340,6 +345,9 @@ impl Settings {
                     l.push("brave".into());
                 }
             }
+        }
+        if !(self.mega_brave_url.is_empty() || self.mega_brave_url.starts_with("https://") || self.mega_brave_url.starts_with("http://")) {
+            self.mega_brave_url = d.mega_brave_url.clone(); // nur echte Web-Adressen an Brave geben
         }
         if self.tuning < 1 {
             // 2.11: Flasche/Hand lösten zu oft aus. Nur alte Standardwerte anheben, eigene bleiben.

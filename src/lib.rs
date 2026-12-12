@@ -5,6 +5,7 @@ pub mod apps;
 pub mod awake;
 pub mod blocker;
 pub mod blockpage;
+pub mod browser_lock;
 pub mod camera;
 pub mod certs;
 pub mod clock;

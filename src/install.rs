@@ -336,6 +336,7 @@ mod win {
         let mut errors = Vec::new();
         let _ = set_autostart(false);
         crate::clock::restore();
+        crate::browser_lock::unlock();
         for lnk in shortcut_paths() {
             if lnk.exists() {
                 if let Err(e) = std::fs::remove_file(&lnk) {

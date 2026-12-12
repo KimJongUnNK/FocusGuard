@@ -79,6 +79,12 @@ pub struct Controller {
     clock_check: Instant,
     /// Mega-Fokus: Laptop und Bildschirm wach halten
     pub awake: crate::awake::Awake,
+    /// Mega-Fokus frisch gestartet: beim ersten Durchgang alles schließen (nicht nach Neustart der App)
+    mega_clean: bool,
+    /// Wie oft im Mega-Fokus die Brave-Startseite geöffnet wurde (für Tests)
+    pub brave_opened: u32,
+    /// Brave ist auf die Startseite beschränkt (oder es wurde versucht)
+    browser_locked: bool,
     unlock_tx: Sender<(String, String)>,
     unlock_rx: Receiver<(String, String)>,
 }
@@ -128,6 +134,9 @@ impl Controller {
             finish_retry: None,
             clock_check: Instant::now(),
             awake: crate::awake::Awake::default(),
+            mega_clean: false,
+            brave_opened: 0,
+            browser_locked: false,
             unlock_tx,
             unlock_rx,
         }
@@ -174,13 +183,34 @@ impl Controller {
             }
             Ok(Recovered::Expired) => {
                 crate::clock::restore();
+                crate::browser_lock::unlock();
                 self.info("Fokus vorbei", "Die Session ist abgelaufen. Die Seiten sind wieder frei.");
                 Recovered::Expired
             }
             Ok(r) => {
                 crate::clock::restore(); // Absturz in einem Fokus: Uhr wieder einblenden
+                crate::browser_lock::unlock();
                 r
             }
+        }
+    }
+
+    /// Mega-Fokus: Brave nur auf die Startseite (wenn Brave erlaubt und eine Startseite gesetzt ist).
+    fn apply_browser_lock(&mut self, mega: bool) {
+        let want = mega
+            && !self.settings.mega_brave_url.trim().is_empty()
+            && self.settings.mega_list(self.settings.profile).iter().any(|a| a == "brave");
+        if want == self.browser_locked {
+            return;
+        }
+        self.browser_locked = want;
+        if want {
+            let hosts = crate::browser_lock::allowed_hosts(self.settings.mega_brave_url.trim());
+            if let Err(e) = crate::browser_lock::lock(&hosts) {
+                self.info("Brave nicht beschränkt", e);
+            }
+        } else {
+            crate::browser_lock::unlock();
         }
     }
 
@@ -267,6 +297,7 @@ impl Controller {
         }
         if self.settings.mega {
             self.session.set_mega(true);
+            self.mega_clean = true;
         }
         self.settings.last_duration_min = minutes;
         self.save_settings();
@@ -367,7 +398,12 @@ impl Controller {
         self.apps = None;
         while self.app_rx.try_recv().is_ok() {}
         let mode = if self.session.mega() {
-            crate::apps::Mode::AllowOnly(self.settings.mega_list(self.settings.profile).clone())
+            let watch = if self.settings.mega_brave_url.trim().is_empty() { vec![] } else { vec!["brave".to_string()] };
+            crate::apps::Mode::AllowOnly {
+                allow: self.settings.mega_list(self.settings.profile).clone(),
+                clean_start: std::mem::take(&mut self.mega_clean),
+                watch,
+            }
         } else {
             crate::apps::Mode::Block(self.settings.apps().clone())
         };
@@ -480,6 +516,17 @@ impl Controller {
             self.on_cam(ev);
         }
         while let Ok(app) = self.app_rx.try_recv() {
+            if let Some(started) = app.strip_prefix(crate::apps::STARTED) {
+                // Mega-Fokus: Brave ging auf -> Startseite öffnen
+                if started == "brave" && self.mega() {
+                    let url = self.settings.mega_brave_url.trim().to_string();
+                    if !url.is_empty() && !cfg!(test) {
+                        std::thread::spawn(move || crate::mega::open_in_brave(&url));
+                    }
+                    self.brave_opened += 1;
+                }
+                continue;
+            }
             if self.active() {
                 self.app_blocked = Some((app, Instant::now()));
             }
@@ -493,6 +540,7 @@ impl Controller {
         self.alarm.tick();
         let mega = self.mega();
         self.awake.set(mega); // im Mega-Fokus kein Ruhezustand
+        self.apply_browser_lock(mega);
         if self.active() && self.settings.hide_clock && self.clock_check.elapsed() >= Duration::from_secs(5) {
             // Explorer-Neustart bringt die Uhr unter Windows 10 zurück
             crate::clock::keep_hidden();

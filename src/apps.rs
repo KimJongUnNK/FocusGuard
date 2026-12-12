@@ -111,9 +111,14 @@ fn matches_any(stem: &str, list: &[String]) -> bool {
 pub enum Mode {
     /// Diese Apps beenden
     Block(Vec<String>),
-    /// Mega-Fokus: alle sichtbaren Apps beenden, außer diesen
-    AllowOnly(Vec<String>),
+    /// Mega-Fokus: alle sichtbaren Apps beenden, außer `allow`.
+    /// `clean_start`: erste Runde schließt auch die erlaubten (frischer Start, nicht nach Neustart der App).
+    /// `watch`: erlaubte Apps, deren Start gemeldet wird (als "+name" über denselben Kanal).
+    AllowOnly { allow: Vec<String>, clean_start: bool, watch: Vec<String> },
 }
+
+/// Meldung "App gestartet" im Kanal der App-Sperre: "+brave". Namen geschlossener Apps beginnen nie mit "+".
+pub const STARTED: char = '+';
 
 pub struct AppGuard {
     stop: Arc<AtomicBool>,
@@ -132,11 +137,25 @@ impl AppGuard {
         let own = std::process::id();
         let thread = std::thread::spawn(move || {
             let mut first = true;
+            let mut running: Vec<String> = Vec::new();
             while !st.load(Ordering::SeqCst) {
-                if let Mode::AllowOnly(allow) = &mode {
+                if let Mode::AllowOnly { allow, clean_start, watch } = &mode {
                     let mut hit: Option<String> = None;
-                    for (pid, name) in procs.apps() {
-                        if pid == own || pid <= 4 || mega_allowed(&name, allow) {
+                    let apps = procs.apps();
+                    let none: Vec<String> = Vec::new();
+                    // Frischer Start: in der ersten Runde ist nur das System erlaubt
+                    let list = if first && *clean_start { &none } else { allow };
+                    let mut now_running: Vec<String> = Vec::new();
+                    for (pid, name) in apps {
+                        if pid == own || pid <= 4 || mega_allowed(&name, list) {
+                            if !first || !*clean_start {
+                                let stem = name.to_lowercase();
+                                if let Some(w) = watch.iter().find(|w| matches_any(stem.strip_suffix(".exe").unwrap_or(&stem), std::slice::from_ref(*w))) {
+                                    if !now_running.contains(w) {
+                                        now_running.push(w.clone());
+                                    }
+                                }
+                            }
                             continue;
                         }
                         if procs.kill(pid) && hit.is_none() {
@@ -148,6 +167,14 @@ impl AppGuard {
                         let _ = tx.send(h);
                         wake();
                     }
+                    // Neu aufgegangene beobachtete Apps melden (nicht die, die schon beim Start liefen)
+                    for w in &now_running {
+                        if !running.contains(w) && !first {
+                            let _ = tx.send(format!("{STARTED}{w}"));
+                            wake();
+                        }
+                    }
+                    running = now_running;
                     first = false;
                 } else if let Mode::Block(list) = &mode {
                     if list.is_empty() {
@@ -409,7 +436,8 @@ mod tests {
         ]));
         let (tx, rx) = std::sync::mpsc::channel();
         let allow = vec!["claude".to_string(), "spotify".to_string()];
-        let mut g = AppGuard::start_mode(Mode::AllowOnly(allow), Fake(procs.clone()), Duration::from_millis(20), tx, Arc::new(|| {}));
+        let mode = Mode::AllowOnly { allow, clean_start: false, watch: vec![] };
+        let mut g = AppGuard::start_mode(mode, Fake(procs.clone()), Duration::from_millis(20), tx, Arc::new(|| {}));
         std::thread::sleep(Duration::from_millis(200));
         // Start: alles auf einmal zu, ohne "Ätsch"
         assert!(rx.try_recv().is_err());
@@ -418,6 +446,32 @@ mod tests {
         // später geöffnet: zu, mit Meldung
         procs.lock().unwrap().push((107, "WhatsApp.exe".into()));
         assert_eq!(rx.recv_timeout(Duration::from_secs(2)).unwrap(), "WhatsApp");
+        g.stop();
+    }
+
+    #[test]
+    fn mega_clean_start_closes_even_allowed_apps_then_reports_brave_opening() {
+        let procs = Arc::new(Mutex::new(vec![
+            (100, "Claude.exe".to_string()),
+            (101, "brave.exe".to_string()),
+            (102, "SystemSettings.exe".to_string()),
+            (103, "chrome.exe".to_string()),
+        ]));
+        let (tx, rx) = std::sync::mpsc::channel();
+        let allow = vec!["claude".to_string(), "brave".to_string()];
+        let mode = Mode::AllowOnly { allow, clean_start: true, watch: vec!["brave".into()] };
+        let mut g = AppGuard::start_mode(mode, Fake(procs.clone()), Duration::from_millis(20), tx, Arc::new(|| {}));
+        std::thread::sleep(Duration::from_millis(200));
+        let left: Vec<String> = procs.lock().unwrap().iter().map(|p| p.1.clone()).collect();
+        assert_eq!(left, ["SystemSettings.exe"], "frischer Start: alles zu außer System");
+        assert!(rx.try_recv().is_err(), "kein Ätsch, keine Start-Meldung beim Aufräumen");
+        // Claude öffnen: bleibt, keine Meldung. Brave öffnen: bleibt, Meldung "+brave" (einmal)
+        procs.lock().unwrap().push((104, "Claude.exe".into()));
+        procs.lock().unwrap().push((105, "brave.exe".into()));
+        assert_eq!(rx.recv_timeout(Duration::from_secs(2)).unwrap(), "+brave");
+        std::thread::sleep(Duration::from_millis(150));
+        assert!(rx.try_recv().is_err(), "nur einmal pro Öffnen");
+        assert_eq!(procs.lock().unwrap().len(), 3);
         g.stop();
     }
 

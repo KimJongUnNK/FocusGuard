@@ -146,11 +146,14 @@ Mit **Später** sind die Seiten trotzdem gesperrt, der Browser zeigt nur einen V
 <details>
 <summary><b>Was ist der Mega-Fokus?</b></summary>
 
-Unten beim Start **Mega** antippen. Dann laufen nur noch **Claude, Brave, Spotify/SpotiFast und Focus Guard** (in Brave bleiben die Seiten deiner Fokus-Art gesperrt)
+Unten beim Start **Mega** antippen. Dann laufen nur noch **Claude, Brave, Spotify/SpotiFast und Focus Guard** (Brave nur mit deiner Startseite, siehe unten)
 (dazu die Systemeinstellungen für WLAN und Bluetooth). Alle anderen Programme werden beim Start geschlossen, also vorher speichern.
 Wer später eins öffnet, bekommt es sofort wieder zu. Focus Guard füllt den ganzen Bildschirm, mit Timer, Start-Knöpfen für die
 erlaubten Apps und WLAN/Bluetooth. Schließen geht nicht; raus nur, wenn der Timer fertig ist, oder über den Notausstieg.
 WLAN, Bluetooth, Ton und alles im Hintergrund laufen normal weiter (es werden nur Programme mit Fenster geschlossen).
+Beim Start wird wirklich alles geschlossen, auch die erlaubten Apps: frischer Bildschirm. Öffnest du danach Brave, geht sofort
+deine Startseite auf (`mega_brave_url`, ab Werk dein Fokus-Timer auf claude.ai). Unter Windows geht in Brave dann **nur diese Seite**
+(Brave-Richtlinie: alles gesperrt außer claude.ai), nach dem Fokus ist Brave wieder normal. Am Mac kommt diese Sperre in Teil 2.
 Im Mega-Fokus bleiben Laptop und Bildschirm wach (wie `caffeinate`), danach gelten wieder die normalen Energieeinstellungen. Deckel zu schickt ihn trotzdem schlafen.
 Beim **Schneiden + Mega** ist zusätzlich **Filmora** erlaubt (samt seinen Wondershare-Hilfsprogrammen) und hat einen eigenen Start-Knopf.
 Erlaubte Apps stehen in `settings.json` unter `mega_apps` (Lernen) und `mega_cut_apps` (Schneiden).

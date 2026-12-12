@@ -197,6 +197,26 @@ fn shell_open(target: &str) -> bool {
     r.0 as isize > 32
 }
 
+/// Seite in Brave öffnen (neuer Tab, wenn Brave schon läuft).
+pub fn open_in_brave(url: &str) {
+    let web = url.starts_with("https://") || url.starts_with("http://");
+    #[cfg(windows)]
+    if web
+    {
+        let exe = remembered("brave").or_else(|| known_paths("brave").into_iter().find(|p| p.exists()));
+        let ok = exe.is_some_and(|p| std::process::Command::new(p).arg(url).spawn().is_ok());
+        if !ok {
+            let _ = shell_open(url);
+        }
+    }
+    #[cfg(target_os = "macos")]
+    if web {
+        let _ = std::process::Command::new("/usr/bin/open").args(["-a", "Brave Browser", url]).status();
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    let _ = web;
+}
+
 /// WLAN- bzw. Bluetooth-Einstellungen öffnen (die bleiben im Mega-Fokus erlaubt).
 pub fn open_network(bluetooth: bool) {
     #[cfg(windows)]

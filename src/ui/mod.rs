@@ -451,7 +451,7 @@ impl FocusApp {
                 }
             }
             Dialog::MegaConfirm(m) => {
-                let names: Vec<String> = crate::mega::launchers(&self.ctl.settings.mega_apps).into_iter().map(|l| l.label).collect();
+                let names: Vec<String> = crate::mega::launchers(self.ctl.settings.mega_list(self.ctl.settings.profile)).into_iter().map(|l| l.label).collect();
                 let text = format!(
                     "Nur noch {} und Focus Guard laufen. Alle anderen Programme werden jetzt geschlossen, \
                      ungespeicherte Arbeit geht verloren: vorher speichern!\n\n\
@@ -885,7 +885,7 @@ impl FocusApp {
             }
             ui.add_space(8.0);
             let mega = self.ctl.settings.mega;
-            let tip = "Mega-Fokus: nur Claude, Spotify und Focus Guard. Alles andere wird geschlossen, Focus Guard im Vollbild.";
+            let tip = "Mega-Fokus: nur Claude, Spotify und Focus Guard (beim Schneiden dazu Filmora). Alles andere wird geschlossen, Focus Guard im Vollbild.";
             if widgets::chip(ui, "Mega", mega).on_hover_text(tip).clicked() && self.dialogs.is_empty() {
                 self.ctl.set_mega(!mega);
             }
@@ -894,7 +894,7 @@ impl FocusApp {
 
     /// Mega-Fokus: Start-Knöpfe der erlaubten Apps, WLAN und Bluetooth. Die einzigen Wege aus diesem "System".
     fn mega_bar(&mut self, ui: &mut Ui) {
-        let launchers = crate::mega::launchers(&self.ctl.settings.mega_apps);
+        let launchers = crate::mega::launchers(self.ctl.settings.mega_list(self.ctl.settings.profile));
         let font = bold(14.0);
         let mut labels: Vec<String> = launchers.iter().map(|l| l.label.clone()).collect();
         labels.push("WLAN".into());

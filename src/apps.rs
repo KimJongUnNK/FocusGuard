@@ -427,6 +427,9 @@ mod tests {
         assert!(mega_allowed("Claude.exe", &a) && mega_allowed("Spotify", &a) && mega_allowed("Claude Helper", &a));
         assert!(mega_allowed("Finder", &a) && mega_allowed("System Settings", &a) && mega_allowed("FocusGuard.exe", &a));
         assert!(!mega_allowed("chrome.exe", &a) && !mega_allowed("ClaudeFake", &a) && !mega_allowed("Safari", &a));
+        let cut: Vec<String> = crate::config::DEFAULT_MEGA_CUT_APPS.iter().map(|s| s.to_string()).collect();
+        assert!(mega_allowed("Wondershare Filmora.exe", &cut) && mega_allowed("Filmora.exe", &cut) && mega_allowed("Wondershare NativePush.exe", &cut));
+        assert!(mega_allowed("spotifast.exe", &cut) && !mega_allowed("Wondershare Filmora.exe", &a));
     }
 
     #[test]

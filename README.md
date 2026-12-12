@@ -151,7 +151,8 @@ Unten beim Start **Mega** antippen. Dann laufen nur noch **Claude, Spotify/Spoti
 Wer später eins öffnet, bekommt es sofort wieder zu. Focus Guard füllt den ganzen Bildschirm, mit Timer, Start-Knöpfen für die
 erlaubten Apps und WLAN/Bluetooth. Schließen geht nicht; raus nur, wenn der Timer fertig ist, oder über den Notausstieg.
 WLAN, Bluetooth, Ton und alles im Hintergrund laufen normal weiter (es werden nur Programme mit Fenster geschlossen).
-Erlaubte Apps stehen in `settings.json` unter `mega_apps`.
+Beim **Schneiden + Mega** ist zusätzlich **Filmora** erlaubt (samt seinen Wondershare-Hilfsprogrammen) und hat einen eigenen Start-Knopf.
+Erlaubte Apps stehen in `settings.json` unter `mega_apps` (Lernen) und `mega_cut_apps` (Schneiden).
 </details>
 
 <details>

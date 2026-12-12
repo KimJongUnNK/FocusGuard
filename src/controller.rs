@@ -364,7 +364,7 @@ impl Controller {
         self.apps = None;
         while self.app_rx.try_recv().is_ok() {}
         let mode = if self.session.mega() {
-            crate::apps::Mode::AllowOnly(self.settings.mega_apps.clone())
+            crate::apps::Mode::AllowOnly(self.settings.mega_list(self.settings.profile).clone())
         } else {
             crate::apps::Mode::Block(self.settings.apps().clone())
         };

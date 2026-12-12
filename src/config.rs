@@ -19,6 +19,9 @@ pub const DEFAULT_CUT_BLOCKLIST: &[&str] = &[
 
 /// Mega-Fokus: erlaubte Apps ab Werk (SpotiFast ist ein Spotify-Client)
 pub const DEFAULT_MEGA_APPS: &[&str] = &["claude", "spotify", "spotifast"];
+/// Mega-Fokus beim Schneiden: dazu Filmora. "wondershare" deckt auch Filmoras Hilfsprogramme ab
+/// (Export, Player, Updater heißen alle "Wondershare …").
+pub const DEFAULT_MEGA_CUT_APPS: &[&str] = &["claude", "spotify", "spotifast", "filmora", "wondershare"];
 
 /// Fokus-Art: bestimmt Sperrliste, Apps und Texte ("Weiter lernen!" / "Weiter schneiden!").
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -201,8 +204,10 @@ pub struct Settings {
     pub hide_clock: bool,
     /// Mega-Fokus beim nächsten Start (nur erlaubte Apps, Vollbild)
     pub mega: bool,
-    /// Mega-Fokus: diese Apps dürfen laufen (Focus Guard und Systemeinstellungen immer)
+    /// Mega-Fokus beim Lernen: diese Apps dürfen laufen (Focus Guard und Systemeinstellungen immer)
     pub mega_apps: Vec<String>,
+    /// Mega-Fokus beim Schneiden: dazu das Schnittprogramm
+    pub mega_cut_apps: Vec<String>,
     /// Fertig-Ton
     pub finish_sound: crate::alarm::Sound,
     /// So lange läuft der Fertig-Ton: 0 = einmal, Sekunden, `alarm::UNTIL_CLICK` = bis zum Klick
@@ -247,6 +252,7 @@ impl Default for Settings {
             hide_clock: true,
             mega: false,
             mega_apps: DEFAULT_MEGA_APPS.iter().map(|s| s.to_string()).collect(),
+            mega_cut_apps: DEFAULT_MEGA_CUT_APPS.iter().map(|s| s.to_string()).collect(),
             finish_sound: crate::alarm::Sound::Pling,
             finish_secs: 0,
             tuning: TUNING,
@@ -270,6 +276,14 @@ impl Settings {
     }
 
     /// Gesperrte Seiten der gewählten Fokus-Art.
+    /// Erlaubte Apps im Mega-Fokus dieser Fokus-Art.
+    pub fn mega_list(&self, p: Profile) -> &Vec<String> {
+        match p {
+            Profile::Lernen => &self.mega_apps,
+            Profile::Schneiden => &self.mega_cut_apps,
+        }
+    }
+
     pub fn sites(&self) -> &Vec<String> {
         match self.profile {
             Profile::Lernen => &self.blocklist,
@@ -314,6 +328,7 @@ impl Settings {
         self.cut_blocklist = normalize_blocklist(&self.cut_blocklist);
         self.cut_app_blocklist = crate::apps::normalize_apps(&self.cut_app_blocklist);
         self.mega_apps = crate::apps::normalize_apps(&self.mega_apps);
+        self.mega_cut_apps = crate::apps::normalize_apps(&self.mega_cut_apps);
         if self.cut_blocklist.is_empty() {
             self.cut_blocklist = d.cut_blocklist.clone();
         }

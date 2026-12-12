@@ -13,38 +13,36 @@ pub struct Launcher {
     pub ids: Vec<String>,
 }
 
-/// Knöpfe aus der Erlaubt-Liste. Spotify und SpotiFast teilen sich einen Knopf (SpotiFast zuerst).
+/// Gruppen, die sich einen Knopf teilen: (Knopf, Einträge in Start-Reihenfolge).
+const GROUPS: &[(&str, &[&str])] = &[("Spotify", &["spotifast", "spotify"]), ("Filmora", &["filmora", "wondershare"])];
+
+/// Knöpfe aus der Erlaubt-Liste. Spotify/SpotiFast und Filmora/Wondershare teilen sich je einen Knopf.
 pub fn launchers(allow: &[String]) -> Vec<Launcher> {
     let mut out: Vec<Launcher> = Vec::new();
     for id in allow {
-        let music = id == "spotify" || id == "spotifast";
-        if music {
-            if let Some(l) = out.iter_mut().find(|l| l.label == "Spotify") {
-                if id == "spotifast" {
-                    l.ids.insert(0, id.clone());
-                } else {
-                    l.ids.push(id.clone());
-                }
-                continue;
+        if let Some((label, order)) = GROUPS.iter().find(|(_, ids)| ids.contains(&id.as_str())) {
+            if let Some(l) = out.iter_mut().find(|l| l.label == *label) {
+                l.ids.push(id.clone());
+                l.ids.sort_by_key(|x| order.iter().position(|o| *o == x.as_str()));
+            } else {
+                out.push(Launcher { label: label.to_string(), ids: vec![id.clone()] });
             }
+            continue;
         }
-        let label = match id.as_str() {
-            "claude" => "Claude".to_string(),
-            "spotify" | "spotifast" => "Spotify".to_string(),
-            _ => crate::apps::display_name(id),
-        };
+        let label = if id == "claude" { "Claude".to_string() } else { crate::apps::display_name(id) };
         out.push(Launcher { label, ids: vec![id.clone()] });
     }
     out
 }
 
-/// Mac-Programmname für `open -a`.
-pub fn mac_app_name(id: &str) -> String {
+/// Mac-Programmnamen für `open -a` (der erste vorhandene wird genommen).
+pub fn mac_app_names(id: &str) -> Vec<String> {
     match id {
-        "claude" => "Claude".into(),
-        "spotify" => "Spotify".into(),
-        "spotifast" => "SpotiFast".into(),
-        _ => crate::apps::display_name(id),
+        "claude" => vec!["Claude".into()],
+        "spotify" => vec!["Spotify".into()],
+        "spotifast" => vec!["SpotiFast".into()],
+        "filmora" | "wondershare" => vec!["Wondershare Filmora Mac".into(), "Wondershare Filmora".into(), "Filmora".into()],
+        _ => vec![crate::apps::display_name(id)],
     }
 }
 
@@ -107,9 +105,42 @@ fn known_paths(id: &str) -> Vec<PathBuf> {
                 v.push(base.join("Programs").join("SpotiFast").join("SpotiFast.exe"));
             }
         }
+        "filmora" | "wondershare" => {
+            // Filmora liegt in einem Versionsordner: …\Wondershare\Wondershare Filmora\<Version>\…exe
+            for base in [&local, &pf].into_iter().flatten() {
+                v.extend(find_filmora(&base.join("Wondershare").join("Wondershare Filmora")));
+            }
+        }
         _ => {}
     }
     v
+}
+
+/// Haupt-exe von Filmora in einem Ordner und seinen Versions-Unterordnern (neueste zuerst).
+/// Hilfsprogramme (Deinstaller, Updater, Absturzmelder) zählen nicht.
+pub fn find_filmora(dir: &std::path::Path) -> Vec<PathBuf> {
+    let is_main = |p: &std::path::Path| {
+        let n = p.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
+        n.ends_with(".exe")
+            && n.contains("filmora")
+            && !["unins", "update", "crash", "helper", "report", "setup", "install"].iter().any(|x| n.contains(x))
+    };
+    let mut dirs = vec![dir.to_path_buf()];
+    if let Ok(rd) = std::fs::read_dir(dir) {
+        let mut subs: Vec<PathBuf> = rd.filter_map(|e| e.ok().map(|e| e.path())).filter(|p| p.is_dir()).collect();
+        subs.sort();
+        subs.reverse(); // höchste Versionsnummer zuerst
+        dirs.extend(subs);
+    }
+    let mut out = Vec::new();
+    for d in dirs {
+        if let Ok(rd) = std::fs::read_dir(&d) {
+            let mut exes: Vec<PathBuf> = rd.filter_map(|e| e.ok().map(|e| e.path())).filter(|p| is_main(p)).collect();
+            exes.sort();
+            out.extend(exes);
+        }
+    }
+    out
 }
 
 /// Startet die App (der erste Eintrag, der sich starten lässt).
@@ -139,10 +170,9 @@ fn launch_one(id: &str) -> bool {
 
 #[cfg(target_os = "macos")]
 fn launch_one(id: &str) -> bool {
-    std::process::Command::new("/usr/bin/open")
-        .args(["-a", &mac_app_name(id)])
-        .status()
-        .is_ok_and(|s| s.success())
+    mac_app_names(id)
+        .iter()
+        .any(|n| std::process::Command::new("/usr/bin/open").args(["-a", n]).status().is_ok_and(|s| s.success()))
 }
 
 #[cfg(not(any(windows, target_os = "macos")))]
@@ -181,12 +211,28 @@ mod tests {
     use super::*;
 
     #[test]
-    fn spotify_and_spotifast_share_one_button_spotifast_first() {
-        let l = launchers(&["claude".into(), "spotify".into(), "spotifast".into(), "notion".into()]);
-        assert_eq!(l.len(), 3);
+    fn grouped_apps_share_one_button() {
+        let l = launchers(&["claude".into(), "spotify".into(), "spotifast".into(), "wondershare".into(), "filmora".into(), "notion".into()]);
+        assert_eq!(l.len(), 4);
         assert_eq!(l[0], Launcher { label: "Claude".into(), ids: vec!["claude".into()] });
         assert_eq!(l[1], Launcher { label: "Spotify".into(), ids: vec!["spotifast".into(), "spotify".into()] });
-        assert_eq!(l[2].label, "Notion");
-        assert_eq!(mac_app_name("spotifast"), "SpotiFast");
+        assert_eq!(l[2], Launcher { label: "Filmora".into(), ids: vec!["filmora".into(), "wondershare".into()] });
+        assert_eq!(l[3].label, "Notion");
+        assert_eq!(mac_app_names("spotifast"), ["SpotiFast"]);
+    }
+
+    #[test]
+    fn finds_filmora_in_newest_version_folder_and_skips_helpers() {
+        let d = crate::testutil::TempDir::new();
+        let root = d.path().join("Wondershare Filmora");
+        for (ver, files) in [("13.0.1", vec!["Wondershare Filmora.exe"]), ("14.2.0", vec!["Wondershare Filmora.exe", "unins000.exe", "FilmoraCrashReport.exe", "WSHelper.exe"])] {
+            std::fs::create_dir_all(root.join(ver)).unwrap();
+            for f in files {
+                std::fs::write(root.join(ver).join(f), b"").unwrap();
+            }
+        }
+        let found = find_filmora(&root);
+        assert_eq!(found.first(), Some(&root.join("14.2.0").join("Wondershare Filmora.exe")));
+        assert!(found.iter().all(|p| !p.to_string_lossy().contains("Crash") && !p.to_string_lossy().contains("unins")));
     }
 }

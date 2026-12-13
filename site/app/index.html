@@ -73,7 +73,10 @@
   <div class="vb-inhalt">
     <h1 id="aetschTitel">ÄTSCH!</h1>
     <p id="aetschText">Du warst raus.</p>
-    <button class="knopf hell" id="aetschOk" type="button">Weiter</button>
+    <div class="aetsch-knoepfe">
+      <button class="knopf hell" id="aetschOk" type="button">Weiter</button>
+      <button class="knopf leise" id="aetschBildschirm" type="button">War nur der Bildschirm</button>
+    </div>
   </div>
 </div>
 
@@ -142,6 +145,8 @@
     <li><b>Zeit wählen</b>: − / +, Schnellwahl oder selbst tippen (<code>50</code>, <code>1h30</code>, bis <code>24h</code>).</li>
     <li><b>Ring antippen</b>: der Fokus läuft.</li>
     <li><b>Handy-Modus</b> (oben): der Bildschirm bleibt an. Verlässt du Focus Guard während des Fokus, wird das gezählt, und beim Zurückkommen gibt's ein „Ätsch“.
+      Nur den Bildschirm mit der Seitentaste ausgeschaltet? Dann <b>War nur der Bildschirm</b> antippen, das zählt nicht
+      (iOS verrät einer Web-App nicht, ob du gesperrt oder die App gewechselt hast).
       Beim ersten Start fragt Focus Guard, ob es Mitteilungen schicken darf: <b>Erlauben</b>, dann kommt beim Verlassen sofort „Zurück zu Focus Guard!“
       (auf iPhone/iPad nur, wenn Focus Guard auf dem Home-Bildschirm liegt).</li>
     <li><b>Pause</b> für Klo &amp; Co. (max. 15 Min.). <b>Notausstieg</b>, wenn's wirklich sein muss.</li>

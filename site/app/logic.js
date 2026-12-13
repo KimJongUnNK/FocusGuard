@@ -151,6 +151,13 @@ export function back(s, now) {
   return { s: { ...s, leftAt: null, leaves }, secs: secs >= 3 ? secs : 0 };
 }
 
+/** "War nur der Bildschirm": den zuletzt gezählten Ausflug zurücknehmen. iOS meldet Bildschirm-aus und
+ *  App-Wechsel gleich, das lässt sich nicht unterscheiden; deshalb entscheidet man beim Zurückkommen selbst. */
+export function unleave(s) {
+  if (!s.leaves.length) return s;
+  return { ...s, leaves: s.leaves.slice(0, -1) };
+}
+
 /** Fokus beenden: Eintrag für die Statistik. reason: "timer" | "emergency" */
 export function finish(s, now, reason, note = "") {
   const { s: t } = back(s, now);

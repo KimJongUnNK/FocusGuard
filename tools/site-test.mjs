@@ -69,6 +69,11 @@ test("Session: Timer, Pause, Handy-Modus, Ende", () => {
   assert.equal(r.secs, 0);
   s = r.s;
   assert.equal(s.leaves.length, 1);
+  // "War nur der Bildschirm": letzter Ausflug wird zurückgenommen
+  const r2 = L.back(L.leave(s, t0 + 700), t0 + 760);
+  assert.equal(r2.s.leaves.length, 2);
+  assert.equal(L.unleave(r2.s).leaves.length, 1);
+  assert.equal(L.unleave(L.startSession(t0, 5, "lernen")).leaves.length, 0);
   // in der Pause zählt Verlassen nicht
   const sp = L.pause(s, t0 + 610);
   assert.equal(L.leave(sp, t0 + 611).leftAt, null);

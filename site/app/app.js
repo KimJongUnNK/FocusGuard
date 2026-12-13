@@ -163,8 +163,8 @@ function notifyLeft() {
   const was = session.profile === "schneiden" ? "Schneiden" : "Lernen";
   try {
     swReg
-      .showNotification("Zurück zu Focus Guard!", {
-        body: `Noch ${rem} ${was}. Du bist gerade raus, das zählt.`,
+      .showNotification("Focus Guard wartet", {
+        body: `Noch ${rem} ${was}. In eine andere App gewechselt? Das zählt. Nur Bildschirm aus? Dann einfach weiter.`,
         tag: "fg-raus",
         renotify: true,
         icon: "icon-192.png",
@@ -251,6 +251,7 @@ document.addEventListener("visibilitychange", () => {
     if (r.secs > 0 && !wasOver) {
       const s = Math.round(r.secs);
       $("aetschText").textContent = `${s < 90 ? `${s} Sekunden` : `${Math.round(s / 60)} Minuten`} raus. Das zählt. Weiter ${session.profile === "schneiden" ? "schneiden" : "lernen"}!`;
+      $("aetschBildschirm").hidden = false;
       $("aetsch").hidden = false;
       $("aetschOk").focus();
     }
@@ -383,6 +384,15 @@ $("handyChip").addEventListener("click", () => {
 });
 $("pauseKnopf").addEventListener("click", togglePause);
 
+// Bildschirm nur ausgeschaltet (Seitentaste): zählt nicht als raus
+$("aetschBildschirm").addEventListener("click", () => {
+  if (session) {
+    session = L.unleave(session);
+    saveSession();
+  }
+  $("aetsch").hidden = true;
+  render();
+});
 $("aetschOk").addEventListener("click", () => {
   $("aetsch").hidden = true;
 });

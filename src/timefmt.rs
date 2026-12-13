@@ -1,7 +1,7 @@
 //! Zeit anzeigen und eintippen.
 
 pub const MIN_MINUTES: u32 = 1;
-pub const MAX_MINUTES: u32 = 480;
+pub const MAX_MINUTES: u32 = 24 * 60;
 pub const STEP: u32 = 5;
 pub const PRESETS: [u32; 6] = [15, 25, 45, 60, 90, 120];
 
@@ -121,7 +121,8 @@ mod tests {
         assert_eq!(step_minutes(52, false), 50);
         assert_eq!(step_minutes(3, false), 1);
         assert_eq!(step_minutes(1, true), 5);
-        assert_eq!(step_minutes(480, true), 480);
+        assert_eq!(step_minutes(480, true), 485, "über 8 h hinaus");
+        assert_eq!(step_minutes(1440, true), 1440, "Maximum 24 h");
     }
 
     #[test]
@@ -129,12 +130,13 @@ mod tests {
         let ok = [
             ("50", 50), ("50 min", 50), ("50min", 50), ("90m", 90), ("1:15", 75), ("0:45", 45), ("1h", 60),
             ("1h30", 90), ("1 h 30", 90), ("1h 30min", 90), ("1,5 h", 90), ("1.5h", 90), ("2 std 10", 130),
-            ("2 Stunden", 120), ("8h", 480), ("  25  ", 25), ("1 stunde 5 minuten", 65),
+            ("2 Stunden", 120), ("8h", 480), ("  25  ", 25), ("1 stunde 5 minuten", 65), ("12h", 720), ("24h", 1440),
+            ("23:59", 1439),
         ];
         for (t, m) in ok {
             assert_eq!(parse_minutes(t), Some(m), "{t}");
         }
-        for t in ["", "0", "481", "9h", "abc", "1:75", "1:", ":30", "-5", "1,5", "h", "1h30h", "1.5.2h", "1h 2,5", "12:345"] {
+        for t in ["", "0", "1441", "25h", "24h 1", "abc", "1:75", "1:", ":30", "-5", "1,5", "h", "1h30h", "1.5.2h", "1h 2,5", "12:345"] {
             assert_eq!(parse_minutes(t), None, "{t}");
         }
     }

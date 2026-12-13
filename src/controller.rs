@@ -270,7 +270,7 @@ impl Controller {
         }
         if !self.settings.camera_on {
             // Ohne Kamera: sofort los, nur Seiten- und App-Sperre
-            self.begin(minutes.clamp(1, 480), None);
+            self.begin(minutes.clamp(1, crate::timefmt::MAX_MINUTES), None);
             return self.active();
         }
         let (opener, idx, wake) = (self.opener.clone(), self.settings.camera_index, self.wake.clone());
@@ -279,7 +279,7 @@ impl Controller {
             wake();
             r
         });
-        self.probe = Some((minutes.clamp(1, 480), h));
+        self.probe = Some((minutes.clamp(1, crate::timefmt::MAX_MINUTES), h));
         true
     }
 

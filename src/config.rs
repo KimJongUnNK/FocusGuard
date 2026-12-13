@@ -341,7 +341,7 @@ impl Settings {
         if self.cut_blocklist.is_empty() {
             self.cut_blocklist = d.cut_blocklist.clone();
         }
-        self.last_duration_min = self.last_duration_min.clamp(1, 480);
+        self.last_duration_min = self.last_duration_min.clamp(1, crate::timefmt::MAX_MINUTES);
         if self.tuning < 3 {
             for d in LEARN_ADDED_3 {
                 if !self.blocklist.iter().any(|b| b == d) {
@@ -502,7 +502,7 @@ mod tests {
         assert_eq!(l.blocklist, ["example.com"]);
         std::fs::write(&p, br#"{"last_duration_min": 9999, "fps": -1, "blocklist": ["kaputt"], "neu": 1}"#).unwrap();
         let l = Settings::load_from(&p);
-        assert_eq!(l.last_duration_min, 480);
+        assert_eq!(l.last_duration_min, 1440);
         assert_eq!(l.fps, Settings::default().fps);
         assert_eq!(l.blocklist, Settings::default().blocklist);
         std::fs::write(&p, b"kein json").unwrap();

@@ -1245,7 +1245,42 @@ impl FocusApp {
         if !self.finished_shown {
             self.finished_shown = true;
             ctx.send_viewport_cmd(egui::ViewportCommand::RequestUserAttention(egui::UserAttentionType::Informational));
+            #[cfg(target_os = "macos")]
+            self.show_window(ctx); // Fertig steht im Hauptfenster: nach vorne holen
         }
+        // Mac: kein zweites Fenster. Jedes eigene Fenster wartet dort extra auf den Bildschirm-Takt und wird bei
+        // jedem Bild des Hauptfensters mitgezeichnet: das ruckelte. Stattdessen groß im Hauptfenster (vorne).
+        #[cfg(target_os = "macos")]
+        {
+            let mut close = false;
+            let screen = ctx.content_rect();
+            egui::Area::new(Id::unique("finished-mac"))
+                .order(egui::Order::Foreground)
+                .fixed_pos(screen.min)
+                .show(ctx, |ui| {
+                    ui.painter().rect_filled(screen, CornerRadius::ZERO, PAPER);
+                    let inner = screen.shrink2(vec2(48.0, 40.0));
+                    ui.scope_builder(egui::UiBuilder::new().max_rect(inner).layout(egui::Layout::top_down(egui::Align::Min)), |ui| {
+                        ui.add_space((inner.height() * 0.25).max(0.0));
+                        ui.label(RichText::new(&title).font(black(96.0)).color(INK));
+                        ui.add_space(6.0);
+                        ui.label(RichText::new(&text).font(bold(19.0)).color(MUTE));
+                        ui.add_space(24.0);
+                        if widgets::solid_button(ui, "Nice", true).clicked() || ui.input(|i| i.key_pressed(Key::Enter) || i.key_pressed(Key::Escape)) {
+                            close = true;
+                        }
+                    });
+                });
+            if close {
+                self.ctl.finished = None;
+                self.finished_shown = false;
+                if self.ctl.alarm.chiming {
+                    self.ctl.alarm.stop();
+                }
+            }
+            return;
+        }
+        #[allow(unreachable_code)]
         let size = vec2(680.0, 360.0);
         let mut vb = egui::ViewportBuilder::default()
             .with_title("Focus Guard: Fertig")

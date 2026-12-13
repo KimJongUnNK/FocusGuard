@@ -106,7 +106,10 @@ pub(crate) fn build_chain(domains: &[String], out_dir: &Path) -> Result<Built, S
         not_after: end.unix_timestamp() as f64,
     };
     write_atomic(&out_dir.join("ca.cer"), ca_cert.der()).map_err(err)?;
-    write_atomic(&out_dir.join("leaf.pem"), leaf_cert.pem().as_bytes()).map_err(err)?;
+    // Kette mitschicken (Server-Zertifikat + eigene CA): der Browser muss die CA dann nicht selbst im
+    // Schlüsselbund/Speicher suchen, das Vertrauen allein reicht. Mac/Brave scheiterte sonst ("offline").
+    let chain = format!("{}{}", leaf_cert.pem(), ca_cert.pem());
+    write_atomic(&out_dir.join("leaf.pem"), chain.as_bytes()).map_err(err)?;
     write_atomic(&out_dir.join("leaf.key"), leaf_key.serialize_pem().as_bytes()).map_err(err)?;
     write_atomic(&out_dir.join("meta.json"), serde_json::to_string(&meta).unwrap().as_bytes()).map_err(err)?;
     drop(issuer);
@@ -201,7 +204,15 @@ pub fn parse_sha1_hashes(text: &str) -> Vec<String> {
 impl CertStore for MacStore {
     fn install(&self, ca_cer: &Path) -> Result<(), String> {
         let p = ca_cer.to_string_lossy();
-        match security(&["add-trusted-cert", "-r", "trustRoot", "-p", "ssl", &p])? {
+        // -k: ausdrücklich in den Anmelde-Schlüsselbund. Ohne landete nur die Vertrauenseinstellung dort, nicht das
+        // Zertifikat: Focus Guard fand es beim nächsten Start nicht und fragte jedes Mal wieder nach dem Passwort.
+        let login = std::env::var("HOME").map(|h| format!("{h}/Library/Keychains/login.keychain-db")).unwrap_or_default();
+        let mut args = vec!["add-trusted-cert", "-r", "trustRoot", "-p", "ssl"];
+        if !login.is_empty() && std::path::Path::new(&login).exists() {
+            args.extend(["-k", login.as_str()]);
+        }
+        args.push(&p);
+        match security(&args)? {
             (true, _) => Ok(()),
             (false, t) if t.contains("-128") || t.to_lowercase().contains("cancel") => {
                 Err("Abgebrochen. Ohne Passwort zeigt der Browser bei https nur \"offline\". Gesperrt ist es trotzdem.".into())
@@ -288,10 +299,21 @@ impl HttpsPage {
     }
 
     pub fn ensure_current(&self, domains: &[String]) -> Result<(), String> {
-        if self.is_current(domains) && self.installed() {
+        if self.is_current(domains) && (self.installed() || self.system_trusts(domains)) {
             return Ok(());
         }
         self.setup(domains)
+    }
+
+    /// Mac: vertraut das System dem vorhandenen Zertifikat schon? Dann keine neue Passwort-Abfrage,
+    /// auch wenn das CA-Zertifikat selbst nicht im Schlüsselbund auftaucht.
+    fn system_trusts(&self, domains: &[String]) -> bool {
+        #[cfg(target_os = "macos")]
+        if let (Some((pem, _)), Some(d)) = (self.tls_paths(), domains.first()) {
+            return mac_trusts(&pem, d).0;
+        }
+        let _ = domains;
+        false
     }
 
     /// Echter Test: temporärer Server mit unserem Zertifikat, Verbindung über den Windows-Speicher.

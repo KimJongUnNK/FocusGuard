@@ -335,6 +335,21 @@ fn main() {
         }
         std::process::exit(0);
     }
+    // Windows: die exe fordert keine Admin-Rechte mehr an (Windows fragte sonst bei jedem Klick "Ja?").
+    // Ohne Admin-Rechte gestartet: über die installierte Aufgabe mit Rechten starten (ohne Nachfrage),
+    // sonst einmal fragen (erster Start, Installation).
+    #[cfg(windows)]
+    if !platform::is_elevated() && !args.iter().any(|a| a == "--version" || a == "--selftest") {
+        let plain = args.iter().all(|a| a == "--autostart");
+        if plain && focus_guard::install::launch_via_task() {
+            std::process::exit(0);
+        }
+        if platform::relaunch_elevated(&args) {
+            std::process::exit(0);
+        }
+        platform::message_box("Focus Guard braucht einmal Administrator-Rechte, um Seiten sperren zu können. Bitte nochmal öffnen und \"Ja\" klicken.", true);
+        std::process::exit(1);
+    }
     let code = if args.iter().any(|a| a == "--selftest") {
         cmd_selftest()
     } else if args.iter().any(|a| a == "--cleanup") {

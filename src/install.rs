@@ -66,6 +66,9 @@ pub fn session_running(data_dir: &Path, now: f64) -> bool {
 
 /// Name der Aufgabe (Windows-Aufgabenplanung) bzw. des Startdienstes (Mac)
 pub const AUTOSTART_TASK: &str = "Focus Guard";
+/// Windows: Aufgabe "mit Admin-Rechten starten, ohne Nachfrage". Die exe selbst fordert keine Admin-Rechte mehr an
+/// (sonst fragte Windows bei jedem Klick "Ja?"); ein normaler Start ruft diese Aufgabe auf.
+pub const START_TASK: &str = "Focus Guard Start";
 pub const AUTOSTART_AGENT: &str = "de.focusguard.autostart";
 
 fn xml_escape(s: &str) -> String {
@@ -75,20 +78,37 @@ fn xml_escape(s: &str) -> String {
 /// Windows: Aufgabe "beim Anmelden starten", mit höchsten Rechten (keine UAC-Abfrage), auch im Akkubetrieb.
 /// Ein Run-Eintrag in der Registry ginge nicht: Windows überspringt Apps, die Admin-Rechte verlangen.
 pub fn task_xml(exe: &str, user: &str) -> String {
+    task_xml_for(exe, user, true)
+}
+
+/// `logon`: beim Anmelden still starten (Autostart). Sonst: nur auf Abruf, für den normalen Start per Klick
+/// (mehrere Aufrufe parallel erlaubt: eine zweite Instanz holt dann das offene Fenster nach vorne).
+pub fn task_xml_for(exe: &str, user: &str, logon: bool) -> String {
+    let (desc, triggers, multi, args) = if logon {
+        (
+            "Focus Guard beim Anmelden starten (still im Tray)",
+            format!("<Triggers><LogonTrigger><Enabled>true</Enabled><UserId>{}</UserId><Delay>PT10S</Delay></LogonTrigger></Triggers>", xml_escape(user)),
+            "IgnoreNew",
+            "<Arguments>--autostart</Arguments>",
+        )
+    } else {
+        ("Focus Guard ohne Admin-Nachfrage starten", "<Triggers/>".to_string(), "Parallel", "")
+    };
     format!(
         r#"<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
-  <RegistrationInfo><Description>Focus Guard beim Anmelden starten (still im Tray)</Description></RegistrationInfo>
-  <Triggers><LogonTrigger><Enabled>true</Enabled><UserId>{user}</UserId><Delay>PT10S</Delay></LogonTrigger></Triggers>
+  <RegistrationInfo><Description>{desc}</Description></RegistrationInfo>
+  {triggers}
   <Principals><Principal id="Author"><UserId>{user}</UserId><LogonType>InteractiveToken</LogonType><RunLevel>HighestAvailable</RunLevel></Principal></Principals>
   <Settings>
-    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+    <MultipleInstancesPolicy>{multi}</MultipleInstancesPolicy>
+    <AllowStartOnDemand>true</AllowStartOnDemand>
     <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
     <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
     <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
     <Enabled>true</Enabled>
   </Settings>
-  <Actions Context="Author"><Exec><Command>{exe}</Command><Arguments>--autostart</Arguments></Exec></Actions>
+  <Actions Context="Author"><Exec><Command>{exe}</Command>{args}</Exec></Actions>
 </Task>
 "#,
         exe = xml_escape(exe),
@@ -146,7 +166,7 @@ pub fn set_autostart(on: bool) -> Result<()> {
 }
 
 #[cfg(windows)]
-pub use win::{ensure_registered, install_dir, install_self, installed_exe, installed_version, uninstall_files};
+pub use win::{ensure_registered, install_dir, install_self, installed_exe, installed_version, launch_via_task, uninstall_files};
 
 #[cfg(windows)]
 mod win {
@@ -315,7 +335,41 @@ mod win {
         for lnk in shortcut_paths() {
             create_shortcut(&lnk, exe).with_context(|| format!("Verknüpfung {}", lnk.display()))?;
         }
+        let _ = create_task(START_TASK, &task_xml_for(&exe.to_string_lossy(), &current_user()?, false));
         register(exe)
+    }
+
+    fn current_user() -> Result<String> {
+        Ok(match (std::env::var("USERDOMAIN"), std::env::var("USERNAME")) {
+            (Ok(d), Ok(u)) => format!("{d}\\{u}"),
+            (_, Ok(u)) => u,
+            _ => anyhow::bail!("Benutzername unbekannt"),
+        })
+    }
+
+    /// Aufgabe aus XML anlegen (UTF-16 mit BOM, wie schtasks es will).
+    fn create_task(name: &str, xml: &str) -> Result<()> {
+        let mut bytes = vec![0xFF, 0xFE];
+        bytes.extend(xml.encode_utf16().flat_map(|c| c.to_le_bytes()));
+        let path = std::env::temp_dir().join(format!("focusguard-{}.xml", name.replace(' ', "-")));
+        std::fs::write(&path, bytes)?;
+        let out = crate::platform::quiet("schtasks").args(["/Create", "/F", "/TN", name, "/XML"]).arg(&path).output();
+        let _ = std::fs::remove_file(&path);
+        let out = out.context("schtasks nicht startbar")?;
+        if !out.status.success() {
+            anyhow::bail!("Aufgabe {name} nicht angelegt: {}", String::from_utf8_lossy(&out.stdout).trim());
+        }
+        Ok(())
+    }
+
+    /// Normaler Start ohne Admin-Rechte: über die Aufgabe mit Admin-Rechten starten (keine Nachfrage).
+    /// Nur, wenn diese exe die installierte ist (sonst würde eine andere Version starten).
+    pub fn launch_via_task() -> bool {
+        let Ok(me) = std::env::current_exe() else { return false };
+        if !same_path(&me, &installed_exe()) {
+            return false;
+        }
+        crate::platform::quiet("schtasks").args(["/Run", "/TN", START_TASK]).output().is_ok_and(|o| o.status.success())
     }
 
     /// Diese exe installieren. Gibt den Pfad der installierten exe zurück.
@@ -335,6 +389,7 @@ mod win {
     pub fn uninstall_files() -> Vec<String> {
         let mut errors = Vec::new();
         let _ = set_autostart(false);
+        let _ = crate::platform::quiet("schtasks").args(["/Delete", "/TN", START_TASK, "/F"]).output();
         crate::clock::restore();
         crate::browser_lock::unlock();
         for lnk in shortcut_paths() {
@@ -433,6 +488,11 @@ mod tests {
         assert!(x.contains("<Command>C:\\Program Files\\Focus Guard\\FocusGuard.exe</Command>"), "{x}");
         assert!(x.contains("<Arguments>--autostart</Arguments>") && x.contains("<RunLevel>HighestAvailable</RunLevel>"));
         assert!(x.contains("<DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>"), "auch im Akkubetrieb");
+        // Start per Klick: ohne Anmelde-Auslöser, ohne --autostart, parallel (zweiter Klick holt das Fenster nach vorne)
+        let s = task_xml_for(r"C:\Program Files\Focus Guard\FocusGuard.exe", r"PC\nutzer", false);
+        assert!(s.contains("<Triggers/>") && !s.contains("LogonTrigger") && !s.contains("--autostart"), "{s}");
+        assert!(s.contains("<MultipleInstancesPolicy>Parallel</MultipleInstancesPolicy>") && s.contains("<RunLevel>HighestAvailable</RunLevel>"));
+        assert!(x.contains("<MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>"));
         let p = launch_agent_plist("/Applications/Focus Guard.app");
         assert!(p.contains("<string>/Applications/Focus Guard.app</string>") && p.contains("<string>--autostart</string>"));
         assert!(launch_agent_plist("/A&B.app").contains("/A&amp;B.app"), "XML-sicher");

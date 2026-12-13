@@ -7,8 +7,12 @@ use crate::paths::{data_dir, write_atomic};
 
 pub const DEFAULT_BLOCKLIST: &[&str] = &[
     "youtube.com", "youtu.be", "instagram.com", "tiktok.com", "facebook.com", "x.com", "twitter.com",
-    "reddit.com", "snapchat.com", "twitch.tv",
+    "reddit.com", "snapchat.com", "twitch.tv", "netflix.com", "primevideo.com", "disneyplus.com", "threads.net",
+    "pinterest.com", "9gag.com", "bsky.app",
 ];
+
+/// 2.15.2: Streaming und restliche Social-Media-Seiten kommen auch in gespeicherte Lernen-Listen.
+const LEARN_ADDED_3: &[&str] = &["netflix.com", "primevideo.com", "disneyplus.com", "threads.net", "pinterest.com", "9gag.com", "bsky.app"];
 
 /// Schneidefokus: nur Ablenkung (Social Media, Streaming). Recherche-Seiten, Cloud, Stock-Footage bleiben offen.
 pub const DEFAULT_CUT_BLOCKLIST: &[&str] = &[
@@ -156,7 +160,7 @@ pub fn settings_path() -> PathBuf {
 }
 
 /// Aktueller Stand der Erkennungs-Abstimmung (siehe `Settings::tuning`).
-pub const TUNING: u32 = 2;
+pub const TUNING: u32 = 3;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
@@ -338,6 +342,13 @@ impl Settings {
             self.cut_blocklist = d.cut_blocklist.clone();
         }
         self.last_duration_min = self.last_duration_min.clamp(1, 480);
+        if self.tuning < 3 {
+            for d in LEARN_ADDED_3 {
+                if !self.blocklist.iter().any(|b| b == d) {
+                    self.blocklist.push(d.to_string());
+                }
+            }
+        }
         if self.tuning < 2 {
             // 2.14.2: Brave im Mega-Fokus erlaubt (gesperrt bleiben die Seiten der Fokus-Art)
             for l in [&mut self.mega_apps, &mut self.mega_cut_apps] {
@@ -401,7 +412,8 @@ mod tests {
         let mut s = old.clone();
         s.sanitize();
         assert_eq!(s.profile, Profile::Lernen);
-        assert_eq!(s.sites(), &vec!["example.com".to_string()]);
+        assert_eq!(s.sites()[0], "example.com", "eigene Einträge bleiben vorne");
+        assert!(s.sites().contains(&"netflix.com".to_string()), "Streaming kommt dazu (2.15.2)");
         assert!(s.cut_blocklist.contains(&"netflix.com".to_string()));
         s.profile = Profile::Schneiden;
         assert!(s.sites().contains(&"youtube.com".to_string()) && !s.sites().contains(&"example.com".to_string()));
@@ -465,6 +477,11 @@ mod tests {
         let m = Settings::load_from(&p);
         assert_eq!(m.mega_apps, ["claude", "brave"]);
         assert_eq!(m.mega_cut_apps, ["claude", "filmora", "brave"]);
+        // Netflix & Co. kommen in die Lernen-Liste (2.15.2)
+        std::fs::write(&p, br#"{"tuning": 2, "blocklist": ["youtube.com"]}"#).unwrap();
+        let n = Settings::load_from(&p);
+        assert!(n.blocklist.contains(&"netflix.com".to_string()) && n.blocklist.contains(&"youtube.com".to_string()));
+        assert!(n.cut_blocklist.contains(&"netflix.com".to_string()));
         // nach dem Speichern wird nichts mehr umgestellt
         let mut l = Settings::load_from(&p);
         l.grace_seconds = 2.0;

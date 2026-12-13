@@ -5,7 +5,7 @@
     <security>
       <requestedPrivileges>
         <!-- Sperren braucht Schreibzugriff auf die Hosts-Datei -->
-        <requestedExecutionLevel level="requireAdministrator" uiAccess="false"/>
+        <requestedExecutionLevel level="asInvoker" uiAccess="false"/>
       </requestedPrivileges>
     </security>
   </trustInfo>

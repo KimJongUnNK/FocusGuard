@@ -361,6 +361,7 @@ document.addEventListener("keydown", (e) => {
 function open(id) {
   const d = $(id);
   if (!d.open) d.showModal();
+  d.scrollTop = 0; // oben anfangen, auch wenn der Fokus auf dem Knopf unten liegt
 }
 function closeDialogs() {
   for (const d of document.querySelectorAll("dialog[open]")) d.close();

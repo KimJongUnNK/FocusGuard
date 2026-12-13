@@ -91,17 +91,23 @@
   <h2 id="stTitel">Statistik</h2>
   <div class="balken" id="stBalken"></div>
   <dl class="zahlen" id="stZahlen"></dl>
-  <p class="klein muted">Gespeichert nur auf diesem Gerät, in diesem Browser.</p>
+  <p class="klein muted fussnote">Gespeichert nur auf diesem Gerät, in diesem Browser.</p>
   <div class="reihe"><button class="knopf" type="button" data-close>Schließen</button></div>
 </dialog>
 
 <dialog id="dlgTon" aria-labelledby="tonTitel">
   <h2 id="tonTitel">Fertig-Ton</h2>
-  <p class="abschnitt">Welcher Ton <span class="muted">· antippen zum Anhören</span></p>
-  <div class="chips" id="tonListe"></div>
-  <p class="abschnitt">Wie lange</p>
-  <div class="chips" id="tonDauer"></div>
-  <p class="klein muted" id="tonHinweis"></p>
+  <div class="spalten">
+    <div>
+      <p class="abschnitt">Welcher Ton <span class="muted">· antippen zum Anhören</span></p>
+      <div class="chips" id="tonListe"></div>
+    </div>
+    <div>
+      <p class="abschnitt">Wie lange</p>
+      <div class="chips" id="tonDauer"></div>
+      <p class="klein muted" id="tonHinweis"></p>
+    </div>
+  </div>
   <div class="reihe">
     <button class="knopf leise" type="button" data-close>Abbrechen</button>
     <button class="knopf" type="button" id="tonOk">Übernehmen</button>

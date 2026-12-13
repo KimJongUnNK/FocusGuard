@@ -20,13 +20,14 @@ code{font:600 .92em ui-monospace,Menlo,monospace;background:var(--field);border-
 
 /* Gerüst: Ring oben, Bedienung unten (fester Bereich, damit der Ring nicht springt) */
 main{min-height:100%;min-height:100dvh;display:flex;flex-direction:column;align-items:center;
+     padding-left:max(18px,env(safe-area-inset-left))!important;padding-right:max(18px,env(safe-area-inset-right))!important;
      padding:calc(12px + var(--safe-t)) 18px calc(16px + var(--safe-b))}
 .top{width:100%;max-width:560px;display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:40px}
 .zurueck{font:900 17px/1 Inter;letter-spacing:-.3px;text-decoration:none;color:var(--ink)}
 .fokus .zurueck{visibility:hidden}
 
 .buehne{flex:1;display:flex;align-items:center;justify-content:center;width:100%;padding:10px 0}
-.ring{position:relative;width:min(74vw,42vh,420px);aspect-ratio:1;border:0;background:none;padding:0;border-radius:50%;
+.ring{position:relative;container-type:inline-size;width:min(74vw,42vh,420px);aspect-ratio:1;border:0;background:none;padding:0;border-radius:50%;
       display:flex;flex-direction:column;align-items:center;justify-content:center;transition:transform .15s}
 .ring:active{transform:scale(.97)}
 .ring svg{position:absolute;inset:0;width:100%;height:100%;transform:rotate(-90deg)}
@@ -34,10 +35,10 @@ main{min-height:100%;min-height:100dvh;display:flex;flex-direction:column;align-
 .fortschritt{fill:none;stroke:var(--ink);stroke-width:14;stroke-linecap:round;transition:stroke-dashoffset .3s linear,stroke .3s}
 .play{fill:var(--ink);transform-origin:100px 100px;transform:rotate(90deg)}
 .zeit,.unter,.zusatz{position:relative;text-align:center}
-.zeit{font:900 clamp(30px,10vw,58px)/1 Inter;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+.zeit{font:900 clamp(30px,10vw,58px)/1 Inter;font-size:clamp(26px,15cqw,96px);letter-spacing:-.03em;font-variant-numeric:tabular-nums}
 .unter{margin-top:8px;font-size:13px;letter-spacing:.12em;color:var(--mute)}
 .zusatz{margin-top:6px;font-size:13px;color:var(--mute);min-height:1.4em}
-.idle .zeit{margin-top:58%;font-size:clamp(16px,4.6vw,22px);letter-spacing:0}
+.idle .zeit{position:absolute;left:0;right:0;top:70%;font-size:clamp(16px,4.6vw,22px);font-size:clamp(13px,7cqw,24px);letter-spacing:0}
 .idle .unter{display:none}
 .idle .zusatz{display:none}
 .fokus .play,.pause .play{display:none}
@@ -90,7 +91,7 @@ main{min-height:100%;min-height:100dvh;display:flex;flex-direction:column;align-
 .vollbild{position:fixed;inset:0;z-index:50;display:flex;align-items:center;justify-content:center;
           padding:calc(24px + var(--safe-t)) 28px calc(24px + var(--safe-b));background:var(--paper)}
 .vb-inhalt{max-width:640px;width:100%}
-.vollbild h1{font:900 clamp(64px,20vw,140px)/.9 Inter;letter-spacing:-.05em;margin:0 0 18px}
+.vollbild h1{font:900 clamp(48px,min(20vw,26vh),140px)/.9 Inter;letter-spacing:-.05em;margin:0 0 18px}
 .vollbild p{font-size:clamp(17px,4.6vw,21px);color:var(--mute);margin:0 0 28px}
 .aetsch{background:var(--red-fill)}
 .aetsch h1,.aetsch p{color:#fff}
@@ -126,5 +127,44 @@ textarea:focus{border-color:var(--ink)}
 @media (max-height:640px){
   .dock{min-height:0;gap:8px}
   .ring{width:min(66vw,38vh)}
+}
+/* Quer (iPhone/iPad gedreht, Laptop): Ring links, Bedienung rechts, alles ohne Scrollen sichtbar */
+@media (orientation:landscape) and (max-height:900px) and (min-width:560px){
+  main{display:grid;grid-template-columns:1fr 1fr;grid-template-rows:auto auto 1fr;column-gap:4vw;align-items:center;justify-items:center;
+       height:100dvh;min-height:0}
+  .top,.installieren{grid-column:1/-1;max-width:none}
+  .buehne{grid-column:1;grid-row:3;padding:0;height:100%;min-height:0}
+  .dock{grid-column:2;grid-row:3;min-height:0;justify-content:center;align-self:center;max-width:460px}
+  .ring{width:min(42vw,calc(100dvh - 96px - var(--safe-t) - var(--safe-b)),460px)}
+  .vb-inhalt{max-width:760px}
+  /* Statistik quer: Balken links, Zahlen rechts, damit alles auf einen Blick passt */
+  #dlgStatistik{width:min(780px,calc(100vw - 24px))}
+  #dlgStatistik[open]{display:grid;grid-template-columns:1fr 1fr;column-gap:18px;align-items:start}
+  #dlgStatistik h2,#dlgStatistik > p,#dlgStatistik .reihe{grid-column:1/-1}
+  #dlgStatistik .balken{margin-top:14px}
+  #dlgStatistik .zahlen{margin-top:10px}
+  #dlgTon{width:min(780px,calc(100vw - 24px))}
+  .spalten{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+}
+@media (orientation:landscape) and (max-height:420px){
+  dialog{padding:16px 18px 14px}
+  dialog h2{font-size:22px;margin-bottom:8px;padding-bottom:6px}
+  #dlgStatistik .balken{height:112px}
+  .zahlen{gap:8px}
+  .zahlen div{padding:7px 10px}
+  .zahlen dd{font-size:18px}
+  dialog p{margin:6px 0}
+  .reihe{margin-top:10px}
+  .reihe .knopf{height:40px}
+  #dlgStatistik .fussnote{display:none}
+  .abschnitt{margin-top:6px!important}
+}
+@media (orientation:landscape) and (max-height:420px){
+  .dock{gap:7px}
+  .chip{height:32px}
+  .rund{width:40px;height:40px}
+  .feld{height:42px;font-size:21px;width:150px}
+  .knopf{height:44px}
+  .top{min-height:34px}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}

@@ -1,6 +1,8 @@
 //! Immer dunkel. Schwarz, helle Schrift, Rot nur als Alarm. Weiche Ecken überall.
 
-use eframe::egui::{self, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Stroke};
+use eframe::egui::{
+    self, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Stroke,
+};
 
 pub const INK: Color32 = Color32::from_rgb(0xED, 0xEB, 0xE6);
 pub const WHITE: Color32 = Color32::from_rgb(0xFF, 0xFF, 0xFF);
@@ -35,9 +37,16 @@ fn system_font(names: &[&str]) -> Option<Vec<u8>> {
         let win = std::env::var("WINDIR").unwrap_or_else(|_| r"C:\Windows".into());
         vec![std::path::Path::new(&win).join("Fonts")]
     } else if cfg!(target_os = "macos") {
-        vec!["/System/Library/Fonts/Supplemental".into(), "/Library/Fonts".into(), "/System/Library/Fonts".into()]
+        vec![
+            "/System/Library/Fonts/Supplemental".into(),
+            "/Library/Fonts".into(),
+            "/System/Library/Fonts".into(),
+        ]
     } else {
-        vec!["/usr/share/fonts/truetype/dejavu".into(), "/usr/share/fonts/truetype/liberation".into()]
+        vec![
+            "/usr/share/fonts/truetype/dejavu".into(),
+            "/usr/share/fonts/truetype/liberation".into(),
+        ]
     };
     for d in &dirs {
         for n in names {
@@ -51,19 +60,52 @@ fn system_font(names: &[&str]) -> Option<Vec<u8>> {
 
 pub fn install(ctx: &egui::Context) {
     let mut fonts = FontDefinitions::default();
-    let fallback = fonts.families.get(&FontFamily::Proportional).cloned().unwrap_or_default();
+    let fallback = fonts
+        .families
+        .get(&FontFamily::Proportional)
+        .cloned()
+        .unwrap_or_default();
     let mut family = |name: &str, files: &[&str]| -> Vec<String> {
         let mut list = Vec::new();
         if let Some(b) = system_font(files) {
-            fonts.font_data.insert(name.into(), std::sync::Arc::new(FontData::from_owned(b)));
+            fonts
+                .font_data
+                .insert(name.into(), std::sync::Arc::new(FontData::from_owned(b)));
             list.push(name.to_string());
         }
         list.extend(fallback.iter().cloned());
         list
     };
-    let reg = family("ui-regular", &["segoeui.ttf", "Arial.ttf", "DejaVuSans.ttf", "LiberationSans-Regular.ttf"]);
-    let bld = family("ui-bold", &["seguisb.ttf", "segoeuib.ttf", "Arial Bold.ttf", "DejaVuSans-Bold.ttf", "LiberationSans-Bold.ttf"]);
-    let blk = family("ui-black", &["seguibl.ttf", "segoeuib.ttf", "Arial Black.ttf", "Arial Bold.ttf", "DejaVuSans-Bold.ttf", "LiberationSans-Bold.ttf"]);
+    let reg = family(
+        "ui-regular",
+        &[
+            "segoeui.ttf",
+            "Arial.ttf",
+            "DejaVuSans.ttf",
+            "LiberationSans-Regular.ttf",
+        ],
+    );
+    let bld = family(
+        "ui-bold",
+        &[
+            "seguisb.ttf",
+            "segoeuib.ttf",
+            "Arial Bold.ttf",
+            "DejaVuSans-Bold.ttf",
+            "LiberationSans-Bold.ttf",
+        ],
+    );
+    let blk = family(
+        "ui-black",
+        &[
+            "seguibl.ttf",
+            "segoeuib.ttf",
+            "Arial Black.ttf",
+            "Arial Bold.ttf",
+            "DejaVuSans-Bold.ttf",
+            "LiberationSans-Bold.ttf",
+        ],
+    );
     fonts.families.insert(FontFamily::Proportional, reg);
     fonts.families.insert(FontFamily::Name("bold".into()), bld);
     fonts.families.insert(FontFamily::Name("black".into()), blk);
@@ -101,9 +143,25 @@ pub fn install(ctx: &egui::Context) {
         v.hyperlink_color = INK;
         v.error_fg_color = RED;
         v.warn_fg_color = RED;
-        v.window_shadow = egui::Shadow { offset: [0, 10], blur: 40, spread: 0, color: Color32::from_black_alpha(160) };
-        v.popup_shadow = egui::Shadow { offset: [0, 6], blur: 18, spread: 0, color: Color32::from_black_alpha(140) };
-        for w in [&mut v.widgets.noninteractive, &mut v.widgets.inactive, &mut v.widgets.hovered, &mut v.widgets.active, &mut v.widgets.open] {
+        v.window_shadow = egui::Shadow {
+            offset: [0, 10],
+            blur: 40,
+            spread: 0,
+            color: Color32::from_black_alpha(160),
+        };
+        v.popup_shadow = egui::Shadow {
+            offset: [0, 6],
+            blur: 18,
+            spread: 0,
+            color: Color32::from_black_alpha(140),
+        };
+        for w in [
+            &mut v.widgets.noninteractive,
+            &mut v.widgets.inactive,
+            &mut v.widgets.hovered,
+            &mut v.widgets.active,
+            &mut v.widgets.open,
+        ] {
             w.corner_radius = CornerRadius::same(R);
             w.expansion = 0.0;
         }

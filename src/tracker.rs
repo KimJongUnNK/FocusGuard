@@ -21,7 +21,15 @@ pub struct Tracker {
 
 impl Tracker {
     pub fn new(grace: f64, clear: f64) -> Self {
-        Tracker { grace, clear, dropout: 1.2, violating: false, candidate_since: None, last_pos: None, v_start: None }
+        Tracker {
+            grace,
+            clear,
+            dropout: 1.2,
+            violating: false,
+            candidate_since: None,
+            last_pos: None,
+            v_start: None,
+        }
     }
 
     pub fn reset(&mut self) {
@@ -74,24 +82,53 @@ mod tests {
     use super::*;
 
     fn run(t: &mut Tracker, seq: &[(f64, bool)]) -> Vec<(f64, Event)> {
-        seq.iter().filter_map(|&(ts, p)| t.update(p, ts).map(|e| (ts, e))).collect()
+        seq.iter()
+            .filter_map(|&(ts, p)| t.update(p, ts).map(|e| (ts, e)))
+            .collect()
     }
 
     #[test]
     fn needs_grace_period_and_ends_after_clear() {
         let mut t = Tracker::new(2.0, 1.5);
-        let ev = run(&mut t, &[(0.0, true), (1.0, true), (1.9, true), (2.0, true), (3.0, true), (4.0, false), (4.4, false), (4.6, false)]);
+        let ev = run(
+            &mut t,
+            &[
+                (0.0, true),
+                (1.0, true),
+                (1.9, true),
+                (2.0, true),
+                (3.0, true),
+                (4.0, false),
+                (4.4, false),
+                (4.6, false),
+            ],
+        );
         assert_eq!(ev, vec![(2.0, Event::Start), (4.6, Event::End(3.0))]);
     }
 
     #[test]
     fn short_blip_never_alarms_and_gaps_reset_candidate() {
         let mut t = Tracker::new(2.0, 1.5);
-        assert!(run(&mut t, &[(0.0, true), (0.5, true), (1.0, false), (1.5, false), (1.8, false), (2.2, true), (3.0, true)]).is_empty());
+        assert!(run(
+            &mut t,
+            &[
+                (0.0, true),
+                (0.5, true),
+                (1.0, false),
+                (1.5, false),
+                (1.8, false),
+                (2.2, true),
+                (3.0, true)
+            ]
+        )
+        .is_empty());
         assert!(!t.violating);
         // kurze Aussetzer unter dropout werden überbrückt
         let mut t = Tracker::new(2.0, 1.5);
-        let ev = run(&mut t, &[(0.0, true), (0.5, false), (1.0, true), (2.0, true)]);
+        let ev = run(
+            &mut t,
+            &[(0.0, true), (0.5, false), (1.0, true), (2.0, true)],
+        );
         assert_eq!(ev, vec![(2.0, Event::Start)]);
     }
 

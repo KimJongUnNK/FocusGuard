@@ -27,12 +27,21 @@ impl Awake {
         }
     }
 
-    #[cfg_attr(not(any(windows, target_os = "macos")), allow(unused_variables, clippy::unused_self))]
+    #[cfg_attr(
+        not(any(windows, target_os = "macos")),
+        allow(unused_variables, clippy::unused_self)
+    )]
     fn apply(&mut self, on: bool) {
         #[cfg(windows)]
         unsafe {
-            use windows::Win32::System::Power::{SetThreadExecutionState, ES_CONTINUOUS, ES_DISPLAY_REQUIRED, ES_SYSTEM_REQUIRED};
-            let flags = if on { ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED } else { ES_CONTINUOUS };
+            use windows::Win32::System::Power::{
+                SetThreadExecutionState, ES_CONTINUOUS, ES_DISPLAY_REQUIRED, ES_SYSTEM_REQUIRED,
+            };
+            let flags = if on {
+                ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED
+            } else {
+                ES_CONTINUOUS
+            };
             SetThreadExecutionState(flags);
         }
         #[cfg(target_os = "macos")]

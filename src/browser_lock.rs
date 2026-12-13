@@ -10,7 +10,12 @@
 use std::path::{Path, PathBuf};
 
 /// Seiten, die eine claude.ai-Seite zum Laden braucht (Anmeldung, Artifact-Inhalt, Cloudflare-Prüfung).
-const CLAUDE_HOSTS: &[&str] = &["claude.ai", "anthropic.com", "claudeusercontent.com", "challenges.cloudflare.com"];
+const CLAUDE_HOSTS: &[&str] = &[
+    "claude.ai",
+    "anthropic.com",
+    "claudeusercontent.com",
+    "challenges.cloudflare.com",
+];
 
 /// Erlaubte Seiten für eine Startseite: ihre Domain, bei claude.ai dazu, was claude.ai braucht.
 pub fn allowed_hosts(url: &str) -> Vec<String> {
@@ -30,7 +35,11 @@ pub fn allowed_hosts(url: &str) -> Vec<String> {
         .to_lowercase();
     let host = host.strip_prefix("www.").unwrap_or(&host).to_string();
     let mut out = Vec::new();
-    if !host.is_empty() && host.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-') {
+    if !host.is_empty()
+        && host
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-')
+    {
         out.push(host.clone());
     }
     if host == "claude.ai" || host.ends_with(".claude.ai") {
@@ -122,8 +131,8 @@ mod win {
     use super::Policy;
     use windows::core::{HSTRING, PCWSTR};
     use windows::Win32::System::Registry::{
-        RegCloseKey, RegCreateKeyExW, RegDeleteTreeW, RegOpenKeyExW, RegSetValueExW, HKEY, HKEY_LOCAL_MACHINE, KEY_READ, KEY_WRITE,
-        REG_OPTION_NON_VOLATILE, REG_SZ,
+        RegCloseKey, RegCreateKeyExW, RegDeleteTreeW, RegOpenKeyExW, RegSetValueExW, HKEY,
+        HKEY_LOCAL_MACHINE, KEY_READ, KEY_WRITE, REG_OPTION_NON_VOLATILE, REG_SZ,
     };
 
     const BASE: &str = r"SOFTWARE\Policies\BraveSoftware\Brave";
@@ -138,7 +147,8 @@ mod win {
         fn exists(&self, list: &str) -> bool {
             let mut k = HKEY::default();
             unsafe {
-                let ok = RegOpenKeyExW(HKEY_LOCAL_MACHINE, &path(list), None, KEY_READ, &mut k).is_ok();
+                let ok =
+                    RegOpenKeyExW(HKEY_LOCAL_MACHINE, &path(list), None, KEY_READ, &mut k).is_ok();
                 if ok {
                     let _ = RegCloseKey(k);
                 }
@@ -151,8 +161,18 @@ mod win {
                 // frisch anlegen: alte Einträge weg
                 let _ = RegDeleteTreeW(HKEY_LOCAL_MACHINE, &path(list));
                 let mut k = HKEY::default();
-                if RegCreateKeyExW(HKEY_LOCAL_MACHINE, &path(list), None, PCWSTR::null(), REG_OPTION_NON_VOLATILE, KEY_WRITE, None, &mut k, None)
-                    .is_err()
+                if RegCreateKeyExW(
+                    HKEY_LOCAL_MACHINE,
+                    &path(list),
+                    None,
+                    PCWSTR::null(),
+                    REG_OPTION_NON_VOLATILE,
+                    KEY_WRITE,
+                    None,
+                    &mut k,
+                    None,
+                )
+                .is_err()
                 {
                     return false;
                 }
@@ -160,7 +180,14 @@ mod win {
                 for (i, e) in entries.iter().enumerate() {
                     let w: Vec<u16> = e.encode_utf16().chain(std::iter::once(0)).collect();
                     let bytes = std::slice::from_raw_parts(w.as_ptr() as *const u8, w.len() * 2);
-                    ok &= RegSetValueExW(k, &HSTRING::from((i + 1).to_string()), None, REG_SZ, Some(bytes)).is_ok();
+                    ok &= RegSetValueExW(
+                        k,
+                        &HSTRING::from((i + 1).to_string()),
+                        None,
+                        REG_SZ,
+                        Some(bytes),
+                    )
+                    .is_ok();
                 }
                 let _ = RegCloseKey(k);
                 ok
@@ -199,7 +226,15 @@ mod tests {
     #[test]
     fn claude_artifact_allows_only_what_claude_needs() {
         let h = allowed_hosts("https://claude.ai/artifact/DyBRimJKoa8cQKM9EWdK1j");
-        assert_eq!(h, ["claude.ai", "anthropic.com", "claudeusercontent.com", "challenges.cloudflare.com"]);
+        assert_eq!(
+            h,
+            [
+                "claude.ai",
+                "anthropic.com",
+                "claudeusercontent.com",
+                "challenges.cloudflare.com"
+            ]
+        );
         assert_eq!(allowed_hosts("https://www.notion.so/x?y#z"), ["notion.so"]);
     }
 

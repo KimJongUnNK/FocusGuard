@@ -13,14 +13,15 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Bool, NSObject, NSObjectProtocol, ProtocolObject};
 use objc2::{define_class, msg_send, AnyThread, DefinedClass};
 use objc2_av_foundation::{
-    AVAuthorizationStatus, AVCaptureConnection, AVCaptureDevice, AVCaptureDeviceInput, AVCaptureOutput, AVCaptureSession,
-    AVCaptureSessionPreset640x480, AVCaptureVideoDataOutput, AVCaptureVideoDataOutputSampleBufferDelegate, AVMediaTypeVideo,
+    AVAuthorizationStatus, AVCaptureConnection, AVCaptureDevice, AVCaptureDeviceInput,
+    AVCaptureOutput, AVCaptureSession, AVCaptureSessionPreset640x480, AVCaptureVideoDataOutput,
+    AVCaptureVideoDataOutputSampleBufferDelegate, AVMediaTypeVideo,
 };
 use objc2_core_media::CMSampleBuffer;
 use objc2_core_video::{
-    kCVPixelBufferPixelFormatTypeKey, kCVPixelFormatType_32BGRA, CVPixelBufferGetBaseAddress, CVPixelBufferGetBytesPerRow,
-    CVPixelBufferGetHeight, CVPixelBufferGetWidth, CVPixelBufferLockBaseAddress, CVPixelBufferLockFlags,
-    CVPixelBufferUnlockBaseAddress,
+    kCVPixelBufferPixelFormatTypeKey, kCVPixelFormatType_32BGRA, CVPixelBufferGetBaseAddress,
+    CVPixelBufferGetBytesPerRow, CVPixelBufferGetHeight, CVPixelBufferGetWidth,
+    CVPixelBufferLockBaseAddress, CVPixelBufferLockFlags, CVPixelBufferUnlockBaseAddress,
 };
 use objc2_foundation::{NSDictionary, NSNumber, NSString};
 
@@ -39,7 +40,12 @@ define_class!(
 
     unsafe impl AVCaptureVideoDataOutputSampleBufferDelegate for FrameSink {
         #[unsafe(method(captureOutput:didOutputSampleBuffer:fromConnection:))]
-        fn did_output(&self, _output: &AVCaptureOutput, buffer: &CMSampleBuffer, _connection: &AVCaptureConnection) {
+        fn did_output(
+            &self,
+            _output: &AVCaptureOutput,
+            buffer: &CMSampleBuffer,
+            _connection: &AVCaptureConnection,
+        ) {
             if let Some(rgb) = unsafe { to_rgb(buffer) } {
                 if let Ok(mut l) = self.ivars().lock() {
                     *l = Some(rgb);
@@ -64,7 +70,11 @@ unsafe fn to_rgb(buffer: &CMSampleBuffer) -> Option<Rgb> {
             return None;
         }
     }
-    let (w, h, stride) = (CVPixelBufferGetWidth(&pb), CVPixelBufferGetHeight(&pb), CVPixelBufferGetBytesPerRow(&pb));
+    let (w, h, stride) = (
+        CVPixelBufferGetWidth(&pb),
+        CVPixelBufferGetHeight(&pb),
+        CVPixelBufferGetBytesPerRow(&pb),
+    );
     let base = CVPixelBufferGetBaseAddress(&pb) as *const u8;
     let out = if base.is_null() || w == 0 || h == 0 || stride < w * 4 {
         None
@@ -100,7 +110,11 @@ unsafe impl Send for MacCamera {}
 
 impl FrameSource for MacCamera {
     fn read(&mut self) -> Result<Option<Rgb>, String> {
-        Ok(self.latest.lock().map_err(|_| "Kamera: Sperre kaputt".to_string())?.take())
+        Ok(self
+            .latest
+            .lock()
+            .map_err(|_| "Kamera: Sperre kaputt".to_string())?
+            .take())
     }
 }
 
@@ -150,15 +164,22 @@ pub fn open(index: u32) -> Result<MacCamera, String> {
     let device = if (index as usize) < devices.count() {
         devices.objectAtIndex(index as usize)
     } else {
-        return Err(format!("Kamera {index} gibt es nicht ({} gefunden). In den Einstellungen eine andere wählen.", devices.count()));
+        return Err(format!(
+            "Kamera {index} gibt es nicht ({} gefunden). In den Einstellungen eine andere wählen.",
+            devices.count()
+        ));
     };
     unsafe {
         let session = AVCaptureSession::new();
         if session.canSetSessionPreset(AVCaptureSessionPreset640x480) {
             session.setSessionPreset(AVCaptureSessionPreset640x480);
         }
-        let input = AVCaptureDeviceInput::deviceInputWithDevice_error(&device)
-            .map_err(|e| format!("Kamera lässt sich nicht öffnen (in einer anderen App offen?): {}", e.localizedDescription()))?;
+        let input = AVCaptureDeviceInput::deviceInputWithDevice_error(&device).map_err(|e| {
+            format!(
+                "Kamera lässt sich nicht öffnen (in einer anderen App offen?): {}",
+                e.localizedDescription()
+            )
+        })?;
         if !session.canAddInput(&input) {
             return Err("Kamera lässt sich nicht öffnen (in einer anderen App offen?)".into());
         }
@@ -166,9 +187,12 @@ pub fn open(index: u32) -> Result<MacCamera, String> {
 
         let output = AVCaptureVideoDataOutput::new();
         // BGRA: einfach in RGB umzurechnen, egal was die Kamera intern liefert
-        let key: &NSString = std::mem::transmute::<&objc2_core_foundation::CFString, &NSString>(kCVPixelBufferPixelFormatTypeKey);
+        let key: &NSString = std::mem::transmute::<&objc2_core_foundation::CFString, &NSString>(
+            kCVPixelBufferPixelFormatTypeKey,
+        );
         let fmt = NSNumber::new_u32(kCVPixelFormatType_32BGRA);
-        let settings = NSDictionary::<NSString, AnyObject>::from_slices(&[key], &[fmt.as_ref() as &AnyObject]);
+        let settings =
+            NSDictionary::<NSString, AnyObject>::from_slices(&[key], &[fmt.as_ref() as &AnyObject]);
         output.setVideoSettings(Some(&settings));
         output.setAlwaysDiscardsLateVideoFrames(true);
         let latest: Latest = Arc::new(Mutex::new(None));
@@ -180,16 +204,25 @@ pub fn open(index: u32) -> Result<MacCamera, String> {
         }
         session.addOutput(&output);
         session.startRunning();
-        Ok(MacCamera { session, _sink: sink, _output: output, latest })
+        Ok(MacCamera {
+            session,
+            _sink: sink,
+            _output: output,
+            latest,
+        })
     }
 }
 
 /// Namen der Kameras ("FaceTime HD-Kamera", "iPhone von …", externe Webcams).
 #[allow(deprecated)]
 pub fn names() -> Vec<String> {
-    let Some(media) = (unsafe { AVMediaTypeVideo }) else { return Vec::new() };
+    let Some(media) = (unsafe { AVMediaTypeVideo }) else {
+        return Vec::new();
+    };
     let devices = unsafe { AVCaptureDevice::devicesWithMediaType(media) };
-    (0..devices.count()).map(|i| unsafe { devices.objectAtIndex(i).localizedName() }.to_string()).collect()
+    (0..devices.count())
+        .map(|i| unsafe { devices.objectAtIndex(i).localizedName() }.to_string())
+        .collect()
 }
 
 pub fn opener() -> Opener {

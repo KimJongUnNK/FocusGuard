@@ -106,7 +106,10 @@ const PAGE: &str = r#"<!doctype html>
 static PROFILE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 
 pub fn set_profile(p: crate::config::Profile) {
-    PROFILE.store(matches!(p, crate::config::Profile::Schneiden) as u8, std::sync::atomic::Ordering::SeqCst);
+    PROFILE.store(
+        matches!(p, crate::config::Profile::Schneiden) as u8,
+        std::sync::atomic::Ordering::SeqCst,
+    );
 }
 
 pub fn render_page(remaining_s: f64) -> String {
@@ -124,7 +127,8 @@ pub fn render_state(st: &PageState) -> String {
         return render_page(st.remaining);
     }
     let note = if st.unlocked {
-        "Freigegeben. Der Browser lädt gleich die echte Seite (kann bis zu einer Minute dauern).".to_string()
+        "Freigegeben. Der Browser lädt gleich die echte Seite (kann bis zu einer Minute dauern)."
+            .to_string()
     } else {
         format!("Focus Guard. Gesperrt bis {} Uhr.", st.until)
     };
@@ -138,7 +142,10 @@ pub fn render_state(st: &PageState) -> String {
             st.unlock_minutes, st.unlock_minutes
         )
     };
-    PAGE.replace("<main>", "<main class=\"sched\">").replace("{note}", &note).replace("{motto}", "Weiter lernen!").replace("{form}", &form)
+    PAGE.replace("<main>", "<main class=\"sched\">")
+        .replace("{note}", &note)
+        .replace("{motto}", "Weiter lernen!")
+        .replace("{form}", &form)
 }
 
 pub fn render_page_for(remaining_s: f64, profile: crate::config::Profile) -> String {
@@ -149,7 +156,9 @@ pub fn render_page_for(remaining_s: f64, profile: crate::config::Profile) -> Str
         "Focus Guard.".to_string()
     };
     let motto = format!("Weiter {}!", profile.verb());
-    PAGE.replace("{note}", &note).replace("{motto}", &motto).replace("{form}", "")
+    PAGE.replace("{note}", &note)
+        .replace("{motto}", &motto)
+        .replace("{form}", "")
 }
 
 /// Pfad, unter dem die Sperrseite die Restzeit abfragt.
@@ -167,7 +176,11 @@ fn status_json(st: &PageState) -> String {
         "{{\"remaining\":{},\"unlocked\":{},\"until\":{}}}",
         st.remaining.max(0.0).round() as u64,
         st.unlocked,
-        if st.unlockable { json_str(&st.until) } else { "null".into() }
+        if st.unlockable {
+            json_str(&st.until)
+        } else {
+            "null".into()
+        }
     )
 }
 
@@ -184,7 +197,6 @@ fn http(body: &str, ctype: &str, head_only: bool) -> Vec<u8> {
     r
 }
 
-
 /// Ersetzt den Service Worker einer gesperrten Seite und meldet ihn ab.
 const KILL_SW: &str = "self.addEventListener('install',()=>self.skipWaiting());\n\
 self.addEventListener('activate',e=>e.waitUntil(self.registration.unregister()\n\
@@ -200,23 +212,38 @@ fn serve<S: Read + Write>(s: &mut S, gate: &Gate) {
             Ok(n) => buf.extend_from_slice(&chunk[..n]),
         }
     }
-    let head_end = buf.windows(4).position(|w| w == b"\r\n\r\n").map(|i| i + 4).unwrap_or(buf.len());
+    let head_end = buf
+        .windows(4)
+        .position(|w| w == b"\r\n\r\n")
+        .map(|i| i + 4)
+        .unwrap_or(buf.len());
     let head = String::from_utf8_lossy(&buf[..head_end]).to_string();
     let mut body = buf[head_end..].to_vec();
     let header = |name: &str| {
         head.lines().skip(1).find_map(|l| {
             let (k, v) = l.split_once(':')?;
-            k.trim().eq_ignore_ascii_case(name).then(|| v.trim().to_string())
+            k.trim()
+                .eq_ignore_ascii_case(name)
+                .then(|| v.trim().to_string())
         })
     };
     let host = header("host").unwrap_or_default();
     // Anfragezeile: "GET /pfad?query HTTP/1.1"
     let mut first = head.lines().next().unwrap_or("").split(' ');
     let method = first.next().unwrap_or("GET").to_string();
-    let path = first.next().unwrap_or("/").split('?').next().unwrap_or("/").to_string();
+    let path = first
+        .next()
+        .unwrap_or("/")
+        .split('?')
+        .next()
+        .unwrap_or("/")
+        .to_string();
     let st = (gate.state)(&host);
     let out = if method == "POST" && path == UNLOCK_PATH {
-        let len = header("content-length").and_then(|v| v.parse::<usize>().ok()).unwrap_or(0).min(4096);
+        let len = header("content-length")
+            .and_then(|v| v.parse::<usize>().ok())
+            .unwrap_or(0)
+            .min(4096);
         while body.len() < len {
             match s.read(&mut chunk) {
                 Ok(0) | Err(_) => break,
@@ -242,9 +269,17 @@ fn serve<S: Read + Write>(s: &mut S, gate: &Gate) {
         // Seiten wie YouTube haben einen Service Worker mit Offline-Kopie: der Browser zeigt dann deren
         // "Du bist offline" statt der Sperrseite. Beim Update-Check holt er das Skript von uns: ein Skript,
         // das sich selbst abmeldet und die offenen Tabs neu lädt. Danach kommt die Sperrseite.
-        http(KILL_SW, "application/javascript; charset=utf-8", method == "HEAD")
+        http(
+            KILL_SW,
+            "application/javascript; charset=utf-8",
+            method == "HEAD",
+        )
     } else {
-        http(&render_state(&st), "text/html; charset=utf-8", method == "HEAD")
+        http(
+            &render_state(&st),
+            "text/html; charset=utf-8",
+            method == "HEAD",
+        )
     };
     let _ = s.write_all(&out);
     let _ = s.flush();
@@ -261,7 +296,9 @@ fn handle(stream: TcpStream, tls: Option<Arc<rustls::ServerConfig>>, gate: Gate)
         }
         Some(cfg) => {
             // Handshake schlägt fehl, wenn der Browser dem Zertifikat nicht traut: dann einfach schließen
-            let Ok(conn) = rustls::ServerConnection::new(cfg) else { return };
+            let Ok(conn) = rustls::ServerConnection::new(cfg) else {
+                return;
+            };
             let mut s = rustls::StreamOwned::new(conn, stream);
             serve(&mut s, &gate);
             s.conn.send_close_notify();
@@ -270,14 +307,18 @@ fn handle(stream: TcpStream, tls: Option<Arc<rustls::ServerConfig>>, gate: Gate)
     }
 }
 
-pub fn load_tls(cert_pem: &PathBuf, key_pem: &PathBuf) -> Result<Arc<rustls::ServerConfig>, String> {
+pub fn load_tls(
+    cert_pem: &PathBuf,
+    key_pem: &PathBuf,
+) -> Result<Arc<rustls::ServerConfig>, String> {
     use rustls::pki_types::pem::PemObject;
     use rustls::pki_types::{CertificateDer, PrivateKeyDer};
     let certs: Vec<CertificateDer<'static>> = CertificateDer::pem_file_iter(cert_pem)
         .map_err(|e| format!("Zertifikat nicht lesbar: {e}"))?
         .collect::<Result<_, _>>()
         .map_err(|e| format!("Zertifikat kaputt: {e}"))?;
-    let key = PrivateKeyDer::from_pem_file(key_pem).map_err(|e| format!("Schlüssel nicht lesbar: {e}"))?;
+    let key = PrivateKeyDer::from_pem_file(key_pem)
+        .map_err(|e| format!("Schlüssel nicht lesbar: {e}"))?;
     let provider = crypto();
     let cfg = rustls::ServerConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
@@ -304,13 +345,27 @@ pub struct BlockPageServer {
 
 impl BlockPageServer {
     /// Startet sofort. Ports 0 = beliebig (Tests). tls = (leaf.pem, leaf.key).
-    pub fn start(remaining: Remaining, tls: Option<(PathBuf, PathBuf)>, http_port: u16, https_port: u16) -> Self {
-        let state: StateFn = Arc::new(move |_| PageState { remaining: remaining(), ..Default::default() });
+    pub fn start(
+        remaining: Remaining,
+        tls: Option<(PathBuf, PathBuf)>,
+        http_port: u16,
+        https_port: u16,
+    ) -> Self {
+        let state: StateFn = Arc::new(move |_| PageState {
+            remaining: remaining(),
+            ..Default::default()
+        });
         Self::start_gate(state, None, tls, http_port, https_port)
     }
 
     /// Wie `start`, aber mit Zustand je Hostname und optionaler Freigabe (Zeitplan).
-    pub fn start_gate(state: StateFn, unlock: Option<UnlockFn>, tls: Option<(PathBuf, PathBuf)>, http_port: u16, https_port: u16) -> Self {
+    pub fn start_gate(
+        state: StateFn,
+        unlock: Option<UnlockFn>,
+        tls: Option<(PathBuf, PathBuf)>,
+        http_port: u16,
+        https_port: u16,
+    ) -> Self {
         let gate = Gate { state, unlock };
         let mut me = BlockPageServer {
             stop: Arc::new(AtomicBool::new(false)),
@@ -319,7 +374,8 @@ impl BlockPageServer {
             https_port: None,
             problems: Vec::new(),
         };
-        let mut plan: Vec<(&str, u16, Option<Arc<rustls::ServerConfig>>)> = vec![("http", http_port, None)];
+        let mut plan: Vec<(&str, u16, Option<Arc<rustls::ServerConfig>>)> =
+            vec![("http", http_port, None)];
         if let Some((c, k)) = tls {
             match load_tls(&c, &k) {
                 Ok(cfg) => plan.push(("https", https_port, Some(cfg))),
@@ -332,7 +388,10 @@ impl BlockPageServer {
             for ip in ["127.0.0.1", "::1"] {
                 // IPv6 nutzt denselben Port wie IPv4 (wichtig bei Port 0)
                 let p = bound.unwrap_or(port);
-                let addr: SocketAddr = format!("{}:{p}", if ip.contains(':') { "[::1]" } else { ip }).parse().unwrap();
+                let addr: SocketAddr =
+                    format!("{}:{p}", if ip.contains(':') { "[::1]" } else { ip })
+                        .parse()
+                        .unwrap();
                 match TcpListener::bind(addr) {
                     Ok(l) => {
                         let actual = l.local_addr().map(|a| a.port()).unwrap_or(p);
@@ -340,8 +399,14 @@ impl BlockPageServer {
                         me.spawn(l, cfg.clone(), gate.clone(), false);
                     }
                     Err(e) if ip == "::1" && bound.is_some() && is_no_ipv6(&e) => {} // System ohne IPv6: egal
-                    Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied && bound.is_none() => denied = true,
-                    Err(e) => me.problems.push(format!("{name}://{ip}:{p} nicht belegbar: {e}")),
+                    Err(e)
+                        if e.kind() == std::io::ErrorKind::PermissionDenied && bound.is_none() =>
+                    {
+                        denied = true
+                    }
+                    Err(e) => me
+                        .problems
+                        .push(format!("{name}://{ip}:{p} nicht belegbar: {e}")),
                 }
             }
             // macOS: Ports unter 1024 darf eine normale App nur auf "alle Adressen" öffnen, nicht auf 127.0.0.1.
@@ -357,11 +422,14 @@ impl BlockPageServer {
                         // [::] nimmt meist schon IPv4 mit an (dual-stack): dann ist 0.0.0.0 belegt, das ist gut
                         Err(e) if bound.is_some() && e.kind() == std::io::ErrorKind::AddrInUse => {}
                         Err(e) if any == "[::]" && is_no_ipv6(&e) => {}
-                        Err(e) => me.problems.push(format!("{name}://{any}:{port} nicht belegbar: {e}")),
+                        Err(e) => me
+                            .problems
+                            .push(format!("{name}://{any}:{port} nicht belegbar: {e}")),
                     }
                 }
                 if bound.is_none() {
-                    me.problems.push(format!("{name}-Sperrseite: Port {port} nicht erlaubt"));
+                    me.problems
+                        .push(format!("{name}-Sperrseite: Port {port} nicht erlaubt"));
                 }
             }
             match name {
@@ -373,7 +441,13 @@ impl BlockPageServer {
     }
 
     /// `local_only`: Lauscht auf allen Adressen, beantwortet aber nur Verbindungen vom eigenen Rechner.
-    fn spawn(&mut self, l: TcpListener, tls: Option<Arc<rustls::ServerConfig>>, gate: Gate, local_only: bool) {
+    fn spawn(
+        &mut self,
+        l: TcpListener,
+        tls: Option<Arc<rustls::ServerConfig>>,
+        gate: Gate,
+        local_only: bool,
+    ) {
         let stop = self.stop.clone();
         let _ = l.set_nonblocking(true);
         self.threads.push(std::thread::spawn(move || {
@@ -384,7 +458,9 @@ impl BlockPageServer {
                         let (tls, gate) = (tls.clone(), gate.clone());
                         std::thread::spawn(move || handle(s, tls, gate));
                     }
-                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => std::thread::sleep(Duration::from_millis(30)),
+                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                        std::thread::sleep(Duration::from_millis(30))
+                    }
                     Err(_) => std::thread::sleep(Duration::from_millis(100)),
                 }
             }
@@ -413,13 +489,17 @@ impl Drop for BlockPageServer {
 fn is_local(peer: &SocketAddr) -> bool {
     match peer.ip() {
         std::net::IpAddr::V4(v4) => v4.is_loopback(),
-        std::net::IpAddr::V6(v6) => v6.is_loopback() || v6.to_ipv4_mapped().is_some_and(|v4| v4.is_loopback()),
+        std::net::IpAddr::V6(v6) => {
+            v6.is_loopback() || v6.to_ipv4_mapped().is_some_and(|v4| v4.is_loopback())
+        }
     }
 }
 
 fn is_no_ipv6(e: &std::io::Error) -> bool {
-    matches!(e.raw_os_error(), Some(97) | Some(99) | Some(10047) | Some(10049))
-        || e.kind() == std::io::ErrorKind::AddrNotAvailable
+    matches!(
+        e.raw_os_error(),
+        Some(97) | Some(99) | Some(10047) | Some(10049)
+    ) || e.kind() == std::io::ErrorKind::AddrNotAvailable
 }
 
 #[cfg(test)]
@@ -430,7 +510,9 @@ mod tests {
     fn only_own_machine_counts_as_local() {
         let ok = |s: &str| is_local(&s.parse::<SocketAddr>().unwrap());
         assert!(ok("127.0.0.1:5000") && ok("[::1]:5000") && ok("[::ffff:127.0.0.1]:5000"));
-        assert!(!ok("192.168.1.20:5000") && !ok("[::ffff:192.168.1.20]:5000") && !ok("[fe80::1]:5000"));
+        assert!(
+            !ok("192.168.1.20:5000") && !ok("[::ffff:192.168.1.20]:5000") && !ok("[fe80::1]:5000")
+        );
     }
 
     fn get(port: u16, req: &str) -> String {
@@ -446,16 +528,28 @@ mod tests {
         assert!(render_page(600.0).contains("Noch 10 Min."));
         assert!(render_page(61.0).contains("Noch 2 Min."));
         assert!(render_page(0.0).contains("Focus Guard.</p>"));
-        assert!(render_page_for(5.0, crate::config::Profile::Lernen).to_uppercase().contains("WEITER LERNEN"));
-        assert!(render_page_for(5.0, crate::config::Profile::Schneiden).to_uppercase().contains("WEITER SCHNEIDEN"));
+        assert!(render_page_for(5.0, crate::config::Profile::Lernen)
+            .to_uppercase()
+            .contains("WEITER LERNEN"));
+        assert!(render_page_for(5.0, crate::config::Profile::Schneiden)
+            .to_uppercase()
+            .contains("WEITER SCHNEIDEN"));
     }
 
     #[test]
     fn status_endpoint_reports_remaining_seconds_for_live_page() {
         let mut srv = BlockPageServer::start(Arc::new(|| 754.4), None, 0, 0);
         let port = srv.http_port.unwrap();
-        let r = get(port, &format!("GET {STATUS_PATH}?t=123 HTTP/1.1\r\nHost: youtube.com\r\n\r\n"));
-        assert!(r.contains("application/json") && r.contains("no-store") && r.ends_with(r#"{"remaining":754,"unlocked":false,"until":null}"#), "{r}");
+        let r = get(
+            port,
+            &format!("GET {STATUS_PATH}?t=123 HTTP/1.1\r\nHost: youtube.com\r\n\r\n"),
+        );
+        assert!(
+            r.contains("application/json")
+                && r.contains("no-store")
+                && r.ends_with(r#"{"remaining":754,"unlocked":false,"until":null}"#),
+            "{r}"
+        );
         let page = get(port, "GET / HTTP/1.1\r\nHost: youtube.com\r\n\r\n");
         assert!(page.contains(STATUS_PATH) && page.contains("location.reload()"));
         srv.stop();
@@ -467,20 +561,37 @@ mod tests {
         let port = srv.http_port.unwrap();
         for m in ["GET /watch?v=1", "POST /", "DELETE /x"] {
             let r = get(port, &format!("{m} HTTP/1.1\r\nHost: youtube.com\r\n\r\n"));
-            assert!(r.starts_with("HTTP/1.1 200") && r.contains("no-store") && r.contains("Noch 20 Min."), "{m}");
+            assert!(
+                r.starts_with("HTTP/1.1 200")
+                    && r.contains("no-store")
+                    && r.contains("Noch 20 Min."),
+                "{m}"
+            );
         }
         let head = get(port, "HEAD / HTTP/1.1\r\nHost: x\r\n\r\n");
         assert!(head.contains("Content-Length") && !head.contains("<html"));
         srv.stop();
-        assert!(TcpStream::connect_timeout(&format!("127.0.0.1:{port}").parse().unwrap(), Duration::from_millis(500)).is_err());
+        assert!(TcpStream::connect_timeout(
+            &format!("127.0.0.1:{port}").parse().unwrap(),
+            Duration::from_millis(500)
+        )
+        .is_err());
     }
 
     #[test]
     fn service_worker_update_gets_self_destructing_script() {
         let mut srv = BlockPageServer::start(Arc::new(|| 1200.0), None, 0, 0);
         let port = srv.http_port.unwrap();
-        let r = get(port, "GET /sw.js HTTP/1.1\r\nHost: www.youtube.com\r\nService-Worker: script\r\n\r\n");
-        assert!(r.starts_with("HTTP/1.1 200") && r.contains("application/javascript") && r.contains("no-store"), "{r}");
+        let r = get(
+            port,
+            "GET /sw.js HTTP/1.1\r\nHost: www.youtube.com\r\nService-Worker: script\r\n\r\n",
+        );
+        assert!(
+            r.starts_with("HTTP/1.1 200")
+                && r.contains("application/javascript")
+                && r.contains("no-store"),
+            "{r}"
+        );
         assert!(r.contains("unregister()") && !r.contains("<html"));
         // normale Anfrage auf dieselbe Datei: Sperrseite wie immer
         let r = get(port, "GET /sw.js HTTP/1.1\r\nHost: www.youtube.com\r\n\r\n");

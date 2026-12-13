@@ -12,8 +12,8 @@
 use std::sync::Arc;
 
 use focus_guard::{
-    blocker::HostsBlocker, camera, certs::HttpsPage, config::Settings, controller::Controller, paths::data_dir,
-    platform, session::FocusSession, stats::Stats, ui::FocusApp,
+    blocker::HostsBlocker, camera, certs::HttpsPage, config::Settings, controller::Controller,
+    paths::data_dir, platform, session::FocusSession, stats::Stats, ui::FocusApp,
 };
 
 const TITLE: &str = "Focus Guard";
@@ -27,7 +27,10 @@ fn renderer_file() -> std::path::PathBuf {
 }
 
 fn crash_log(info: &std::panic::PanicHookInfo<'_>) {
-    let msg = info.payload_as_str().unwrap_or("unbekannter Fehler").to_string();
+    let msg = info
+        .payload_as_str()
+        .unwrap_or("unbekannter Fehler")
+        .to_string();
     if msg.contains("wgpu") {
         let _ = std::fs::write(renderer_file(), "glow");
     }
@@ -51,7 +54,11 @@ fn cmd_selftest() -> i32 {
     let _ = std::fs::create_dir_all(data_dir());
     let _ = std::fs::write(&log, &report);
     println!("{report}");
-    if ok { 0 } else { 1 }
+    if ok {
+        0
+    } else {
+        1
+    }
 }
 
 fn cmd_cleanup() -> i32 {
@@ -80,7 +87,11 @@ fn cmd_cleanup() -> i32 {
         let _ = s.save();
     }
     platform::message_box(&msgs.join("\n"), !ok);
-    if ok { 0 } else { 1 }
+    if ok {
+        0
+    } else {
+        1
+    }
 }
 
 /// Die heruntergeladene exe installiert sich selbst und startet dann die installierte Kopie.
@@ -94,7 +105,13 @@ fn self_install(args: &[String]) -> Option<i32> {
     let me = std::env::current_exe().ok()?;
     let target = install::installed_exe();
     let launch = |exe: &std::path::Path| std::process::Command::new(exe).args(args).spawn().is_ok();
-    match install::plan(&me, &target, target.exists(), install::installed_version().as_deref(), env!("CARGO_PKG_VERSION")) {
+    match install::plan(
+        &me,
+        &target,
+        target.exists(),
+        install::installed_version().as_deref(),
+        env!("CARGO_PKG_VERSION"),
+    ) {
         Plan::RunHere => {
             // Nach Updates Version im Apps-Eintrag auffrischen, fehlende Verknüpfungen wiederherstellen
             let _ = install::ensure_registered(&me);
@@ -146,10 +163,17 @@ fn cmd_uninstall(quiet: bool) -> i32 {
     };
     let data = data_dir();
     if focus_guard::install::session_running(&data, focus_guard::session::now()) {
-        say("Gerade läuft eine Fokus-Session. Deinstallieren geht erst, wenn sie vorbei ist.", true);
+        say(
+            "Gerade läuft eine Fokus-Session. Deinstallieren geht erst, wenn sie vorbei ist.",
+            true,
+        );
         return 1;
     }
-    let lock_file = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(data.join("app.lock"));
+    let lock_file = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(data.join("app.lock"));
     if let Ok(f) = lock_file {
         let mut lock = fd_lock::RwLock::new(f);
         if lock.try_write().is_err() {
@@ -169,7 +193,10 @@ fn cmd_uninstall(quiet: bool) -> i32 {
         let _ = std::fs::remove_dir_all(&data);
     }
     if !errors.is_empty() {
-        say(&format!("Nicht alles ließ sich entfernen:\n{}", errors.join("\n")), true);
+        say(
+            &format!("Nicht alles ließ sich entfernen:\n{}", errors.join("\n")),
+            true,
+        );
         return 1;
     }
     0
@@ -208,18 +235,35 @@ fn args_has(flag: &str) -> bool {
 }
 
 fn icon() -> Option<eframe::egui::IconData> {
-    let img = image::load_from_memory(include_bytes!("../assets/icon.png")).ok()?.into_rgba8();
+    let img = image::load_from_memory(include_bytes!("../assets/icon.png"))
+        .ok()?
+        .into_rgba8();
     let (w, h) = img.dimensions();
-    Some(eframe::egui::IconData { rgba: img.into_raw(), width: w, height: h })
+    Some(eframe::egui::IconData {
+        rgba: img.into_raw(),
+        width: w,
+        height: h,
+    })
 }
 
 fn run_app() -> i32 {
     let _ = std::fs::create_dir_all(data_dir());
     // Nur eine Instanz: sonst kämpfen zwei um Hosts-Datei und Kamera
-    let lock_file = match std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(data_dir().join("app.lock")) {
+    let lock_file = match std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(data_dir().join("app.lock"))
+    {
         Ok(f) => f,
         Err(e) => {
-            platform::message_box(&format!("Datenordner nicht beschreibbar ({}): {e}", data_dir().display()), true);
+            platform::message_box(
+                &format!(
+                    "Datenordner nicht beschreibbar ({}): {e}",
+                    data_dir().display()
+                ),
+                true,
+            );
             return 1;
         }
     };
@@ -261,14 +305,26 @@ fn run_app() -> i32 {
     // Windows: OpenGL (glow) als Standard. wgpu zeichnete dort Zusatzfenster (Ätsch, Fertig) weiß und stürzte
     // beim Alarm-Fenster ab; glow ist erprobt und braucht weniger RAM. renderer.txt = "wgpu" erzwingt wgpu
     // (schreibt der Fallback, wenn OpenGL auf einem Rechner nicht startet).
-    let saved = std::fs::read_to_string(renderer_file()).map(|s| s.trim().to_string()).unwrap_or_default();
+    let saved = std::fs::read_to_string(renderer_file())
+        .map(|s| s.trim().to_string())
+        .unwrap_or_default();
     let glow = match saved.as_str() {
         "glow" => true,
         "wgpu" => false,
         _ => cfg!(windows),
     };
-    let renderer = if glow { eframe::Renderer::Glow } else { eframe::Renderer::Wgpu };
-    let options = eframe::NativeOptions { viewport, renderer, centered: true, persist_window: false, ..Default::default() };
+    let renderer = if glow {
+        eframe::Renderer::Glow
+    } else {
+        eframe::Renderer::Wgpu
+    };
+    let options = eframe::NativeOptions {
+        viewport,
+        renderer,
+        centered: true,
+        persist_window: false,
+        ..Default::default()
+    };
     let started2 = started.clone();
     let r = eframe::run_native(
         TITLE,
@@ -293,13 +349,24 @@ fn run_app() -> i32 {
     if let Err(e) = r {
         // Grafik-Start gescheitert: einmal mit der anderen Ausgabe neu starten (ein zweites Fenstersystem im
         // selben Prozess geht nicht). FG_RENDERER_RETRY verhindert eine Endlosschleife.
-        if !started.load(std::sync::atomic::Ordering::SeqCst) && std::env::var_os("FG_RENDERER_RETRY").is_none() {
+        if !started.load(std::sync::atomic::Ordering::SeqCst)
+            && std::env::var_os("FG_RENDERER_RETRY").is_none()
+        {
             let other = if glow { "wgpu" } else { "glow" };
             let _ = std::fs::write(renderer_file(), other);
             drop(_guard);
-            let args: Vec<String> = std::env::args().skip(1).filter(|a| a != "--updated").collect();
+            let args: Vec<String> = std::env::args()
+                .skip(1)
+                .filter(|a| a != "--updated")
+                .collect();
             if let Ok(exe) = std::env::current_exe() {
-                if std::process::Command::new(exe).args(&args).arg("--updated").env("FG_RENDERER_RETRY", "1").spawn().is_ok() {
+                if std::process::Command::new(exe)
+                    .args(&args)
+                    .arg("--updated")
+                    .env("FG_RENDERER_RETRY", "1")
+                    .spawn()
+                    .is_ok()
+                {
                     return 0;
                 }
             }
@@ -324,7 +391,10 @@ fn main() {
     }));
     let args: Vec<String> = std::env::args().skip(1).collect();
     #[cfg(target_os = "macos")]
-    if matches!(args.first().map(String::as_str), Some("--hosts-block" | "--hosts-unblock")) {
+    if matches!(
+        args.first().map(String::as_str),
+        Some("--hosts-block" | "--hosts-unblock")
+    ) {
         std::process::exit(cmd_hosts_helper(&args));
     }
     #[cfg(target_os = "macos")]
@@ -371,9 +441,11 @@ fn main() {
                 let reason = LAST_PANIC.lock().map(|m| m.clone()).unwrap_or_default();
                 // Fokus läuft? Sofort neu starten (mit OpenGL, falls die Grafik schuld war): Sperre, Kamera und
                 // App-Sperre laufen ohne Klick weiter. --updated wartet, bis diese Instanz ihre Sperre freigibt.
-                let running = focus_guard::install::session_running(&data_dir(), focus_guard::session::now());
+                let running =
+                    focus_guard::install::session_running(&data_dir(), focus_guard::session::now());
                 let restarted = running
-                    && std::env::current_exe().is_ok_and(|exe| focus_guard::update::relaunch(&exe).is_ok());
+                    && std::env::current_exe()
+                        .is_ok_and(|exe| focus_guard::update::relaunch(&exe).is_ok());
                 if !restarted {
                     platform::message_box(
                         &format!(

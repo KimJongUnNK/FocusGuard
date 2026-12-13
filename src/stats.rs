@@ -56,7 +56,10 @@ pub struct Stats {
 impl Stats {
     pub fn open(path: Option<PathBuf>) -> Stats {
         let path = path.unwrap_or_else(|| data_dir().join("stats.json"));
-        let data = std::fs::read(&path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        let data = std::fs::read(&path)
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default();
         Stats { path, data }
     }
 
@@ -66,7 +69,15 @@ impl Stats {
         }
     }
 
-    pub fn add_session(&mut self, start: f64, end: f64, planned_min: u32, ended_by: &str, note: &str, paused: f64) {
+    pub fn add_session(
+        &mut self,
+        start: f64,
+        end: f64,
+        planned_min: u32,
+        ended_by: &str,
+        note: &str,
+        paused: f64,
+    ) {
         let paused = (paused * 10.0).round() / 10.0;
         self.data.sessions.push(SessionRec {
             start,
@@ -81,12 +92,19 @@ impl Stats {
     }
 
     pub fn add_phone_event(&mut self, ts: f64, dur: f64) {
-        self.data.phone_events.push(PhoneRec { ts, dur: (dur * 10.0).round() / 10.0 });
+        self.data.phone_events.push(PhoneRec {
+            ts,
+            dur: (dur * 10.0).round() / 10.0,
+        });
         self.save();
     }
 
     pub fn add_unlock(&mut self, ts: f64, domain: &str, reason: &str) {
-        self.data.unlocks.push(UnlockRec { ts, domain: domain.into(), reason: reason.into() });
+        self.data.unlocks.push(UnlockRec {
+            ts,
+            domain: domain.into(),
+            reason: reason.into(),
+        });
         let n = self.data.unlocks.len();
         if n > 500 {
             self.data.unlocks.drain(..n - 500);
@@ -149,7 +167,9 @@ pub fn local_offset() -> i64 {
             return tm.tm_gmtoff as i64;
         }
     }
-    time::UtcOffset::current_local_offset().map(|o| i64::from(o.whole_seconds())).unwrap_or(0)
+    time::UtcOffset::current_local_offset()
+        .map(|o| i64::from(o.whole_seconds()))
+        .unwrap_or(0)
 }
 
 impl SessionRec {
@@ -244,9 +264,22 @@ mod tests {
                 rec(d(3.0, 10.0), 45.0, 0.0, "timer"),
                 rec(d(9.0, 10.0), 120.0, 0.0, "timer"), // Vorwoche
             ],
-            phone_events: vec![PhoneRec { ts: d(0.0, 9.5), dur: 4.0 }, PhoneRec { ts: d(9.0, 11.0), dur: 2.0 }],
+            phone_events: vec![
+                PhoneRec {
+                    ts: d(0.0, 9.5),
+                    dur: 4.0,
+                },
+                PhoneRec {
+                    ts: d(9.0, 11.0),
+                    dur: 2.0,
+                },
+            ],
             false_alarms: vec![FalseAlarmRec { ts: d(1.0, 23.6) }],
-            unlocks: vec![UnlockRec { ts: d(0.0, 10.0), domain: "youtube.com".into(), reason: "Tutorial".into() }],
+            unlocks: vec![UnlockRec {
+                ts: d(0.0, 10.0),
+                domain: "youtube.com".into(),
+                reason: "Tutorial".into(),
+            }],
         };
         let o = data.overview(now, off);
         assert_eq!(o.days.len(), 7);
@@ -256,7 +289,10 @@ mod tests {
         assert_eq!(o.days[5].minutes, 30.0);
         assert_eq!(o.week_min, 50.0 + 30.0 + 3.0 + 45.0);
         assert_eq!(o.prev_week_min, 120.0);
-        assert_eq!((o.sessions_week, o.done_week, o.emergencies_week), (4, 3, 1));
+        assert_eq!(
+            (o.sessions_week, o.done_week, o.emergencies_week),
+            (4, 3, 1)
+        );
         assert_eq!((o.phone_week, o.false_week, o.unlocks_week), (1, 1, 1));
         assert_eq!(o.paused_min_week, 10.0);
         assert_eq!(o.streak, 2, "heute + gestern; vorgestern nur 3 Min.");

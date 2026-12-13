@@ -132,6 +132,25 @@ test("Fertig-Töne: hörbar, nicht übersteuert, enden leise", () => {
   }
 });
 
+test("Ausschnitt des eigenen Tons", () => {
+  assert.deepEqual(L.clampClip(60, 55, 20), [40, 20], "über das Ende: zurückgeschoben");
+  assert.deepEqual(L.clampClip(12, 3, 30), [0, 12], "länger als die Datei: ganze Datei");
+  assert.deepEqual(L.clampClip(60, -5, 10), [0, 10]);
+  // 8 s leise, 20 s laut, 30 s mittel: Vorschlag startet im lauten Teil
+  const rate = 1000;
+  const s = new Float32Array(58 * rate);
+  for (let i = 0; i < s.length; i++) {
+    const t = i / rate;
+    const amp = t < 8 ? 0.15 : t < 28 ? 0.9 : 0.3;
+    s[i] = amp * Math.sin(2 * Math.PI * 50 * t);
+  }
+  assert.equal(L.loudestStart(s, rate, 20), 8);
+  assert.equal(L.loudestStart(s, rate, 100), 0);
+  const p = L.peaksOf(s, 58);
+  assert.equal(p.length, 58);
+  assert.ok(Math.abs(p[10] - 1) < 0.01 && p[2] < 0.2);
+});
+
 test("Gespeichertes wird geprüft", () => {
   assert.deepEqual(L.sanitizeSettings(null), L.DEFAULT_SETTINGS);
   const s = L.sanitizeSettings({ minutes: 99999, profile: "x", sound: "laut", soundSecs: 7, phoneMode: false });
@@ -140,6 +159,8 @@ test("Gespeichertes wird geprüft", () => {
   assert.equal(s.sound, "pling");
   assert.equal(s.soundSecs, 0);
   assert.equal(s.phoneMode, false);
+  assert.equal(L.sanitizeSettings({ customStart: -3, customLen: 999 }).customStart, 0);
+  assert.equal(L.sanitizeSettings({ customLen: 999 }).customLen, 30);
   assert.equal(L.sanitizeSession({ start: 5, end: 1 }), null);
   assert.equal(L.sanitizeSession("kaputt"), null);
   const ok = L.sanitizeSession({ start: 1, end: 601, plannedMin: 10, leaves: [{ at: 2, secs: 5 }, "x"] });

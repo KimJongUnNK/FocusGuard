@@ -5,7 +5,9 @@ use focus_guard::detector::{load_rgb, Detector, Rule};
 fn main() -> anyhow::Result<()> {
     let dir = std::env::args().nth(1).expect("Ordner angeben");
     let mut d = Detector::new(Rule::default())?;
-    let mut files: Vec<_> = std::fs::read_dir(&dir)?.filter_map(|e| e.ok().map(|e| e.path())).collect();
+    let mut files: Vec<_> = std::fs::read_dir(&dir)?
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .collect();
     files.sort();
     let mut out = serde_json::Map::new();
     let mut ms = 0.0;
@@ -16,7 +18,11 @@ fn main() -> anyhow::Result<()> {
         ms += t.elapsed().as_secs_f64() * 1000.0;
         let palms = d.detect_palms(&img, 0.5)?;
         let full = d.process(&img)?;
-        let j = |v: &[focus_guard::detector::Det]| -> Vec<[f32; 5]> { v.iter().map(|p| [p.x0, p.y0, p.x1, p.y1, p.score]).collect() };
+        let j = |v: &[focus_guard::detector::Det]| -> Vec<[f32; 5]> {
+            v.iter()
+                .map(|p| [p.x0, p.y0, p.x1, p.y1, p.score])
+                .collect()
+        };
         out.insert(
             format!("photos/{}", f.file_name().unwrap().to_string_lossy()),
             serde_json::json!({"phones": j(&phones), "palms": j(&palms), "in_hand": full.in_hand}),

@@ -18,7 +18,10 @@ const MIN_ELEMS: usize = 2048;
 
 fn floats(t: &TensorProto) -> Vec<f32> {
     if t.float_data.is_empty() {
-        t.raw_data.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect()
+        t.raw_data
+            .chunks_exact(4)
+            .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+            .collect()
     } else {
         t.float_data.clone()
     }
@@ -36,7 +39,10 @@ fn main() -> anyhow::Result<()> {
     let mut proto = tract_onnx::onnx()
         .proto_model_for_read(&mut std::fs::File::open(src)?)
         .map_err(|e| anyhow::anyhow!("{e:#}"))?;
-    let g = proto.graph.as_mut().ok_or_else(|| anyhow::anyhow!("Modell ohne Graph"))?;
+    let g = proto
+        .graph
+        .as_mut()
+        .ok_or_else(|| anyhow::anyhow!("Modell ohne Graph"))?;
     let (mut packed, mut saved) = (0usize, 0usize);
     let mut out = Vec::with_capacity(g.initializer.len());
     for mut t in std::mem::take(&mut g.initializer) {
@@ -50,7 +56,10 @@ fn main() -> anyhow::Result<()> {
         t.float_data.clear();
         packed += 1;
         if mode == "f16" {
-            t.raw_data = w.iter().flat_map(|v| f16::from_f32(*v).to_le_bytes()).collect();
+            t.raw_data = w
+                .iter()
+                .flat_map(|v| f16::from_f32(*v).to_le_bytes())
+                .collect();
             t.data_type = DataType::Float16 as i32;
             saved += elems * 2;
             out.push(t);
@@ -63,10 +72,18 @@ fn main() -> anyhow::Result<()> {
             .chunks(per)
             .map(|r| {
                 let s = r.iter().fold(0f32, |m, v| m.max(v.abs())) / 127.0;
-                if s > 0.0 { s } else { 1.0 }
+                if s > 0.0 {
+                    s
+                } else {
+                    1.0
+                }
             })
             .collect();
-        t.raw_data = w.iter().enumerate().map(|(i, v)| (v / scales[i / per]).round().clamp(-127.0, 127.0) as i8 as u8).collect();
+        t.raw_data = w
+            .iter()
+            .enumerate()
+            .map(|(i, v)| (v / scales[i / per]).round().clamp(-127.0, 127.0) as i8 as u8)
+            .collect();
         t.data_type = DataType::Int8 as i32;
         let scale = TensorProto {
             name: format!("{}__fgscale", t.name),
@@ -81,6 +98,9 @@ fn main() -> anyhow::Result<()> {
     }
     g.initializer = out;
     std::fs::write(dst, proto.encode_to_vec())?;
-    println!("{dst}: {packed} Tensoren gepackt, {:.1} MB gespart", saved as f64 / 1e6);
+    println!(
+        "{dst}: {packed} Tensoren gepackt, {:.1} MB gespart",
+        saved as f64 / 1e6
+    );
     Ok(())
 }

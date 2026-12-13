@@ -12,12 +12,46 @@ pub const DEFAULT_APPS: &[&str] = &["whatsapp", "zapfast"];
 
 /// Darf nie beendet werden, egal was in der Liste steht.
 const PROTECTED: &[&str] = &[
-    "focusguard", "explorer", "system", "svchost", "csrss", "wininit", "winlogon", "services", "lsass", "smss", "dwm",
-    "taskmgr", "conhost", "fontdrvhost", "sihost", "ctfmon", "runtimebroker", "searchhost", "startmenuexperiencehost",
-    "shellexperiencehost", "textinputhost", "securityhealthsystray", "msmpeng", "audiodg", "spoolsv", "registry",
+    "focusguard",
+    "explorer",
+    "system",
+    "svchost",
+    "csrss",
+    "wininit",
+    "winlogon",
+    "services",
+    "lsass",
+    "smss",
+    "dwm",
+    "taskmgr",
+    "conhost",
+    "fontdrvhost",
+    "sihost",
+    "ctfmon",
+    "runtimebroker",
+    "searchhost",
+    "startmenuexperiencehost",
+    "shellexperiencehost",
+    "textinputhost",
+    "securityhealthsystray",
+    "msmpeng",
+    "audiodg",
+    "spoolsv",
+    "registry",
     // macOS
-    "focus guard", "finder", "dock", "loginwindow", "windowserver", "systemuiserver", "launchd", "kernel_task",
-    "controlcenter", "terminal", "activity monitor", "systemsettings", "system settings",
+    "focus guard",
+    "finder",
+    "dock",
+    "loginwindow",
+    "windowserver",
+    "systemuiserver",
+    "launchd",
+    "kernel_task",
+    "controlcenter",
+    "terminal",
+    "activity monitor",
+    "systemsettings",
+    "system settings",
 ];
 
 /// "C:\\...\\WhatsApp.exe" / "WhatsApp.exe" / "/Applications/WhatsApp.app" / " WhatsApp " -> "whatsapp".
@@ -29,9 +63,24 @@ pub fn normalize_app(raw: &str) -> Option<String> {
         t if t.to_lowercase().ends_with(".app") => t,
         _ => s,
     };
-    let s = s.rsplit(['\\', '/']).next().unwrap_or(s).trim().to_lowercase();
-    let s = s.strip_suffix(".exe").or_else(|| s.strip_suffix(".app")).unwrap_or(&s).trim().to_string();
-    if s.is_empty() || s.len() > 64 || !s.chars().all(|c| c.is_alphanumeric() || matches!(c, '.' | '_' | '-' | ' ')) {
+    let s = s
+        .rsplit(['\\', '/'])
+        .next()
+        .unwrap_or(s)
+        .trim()
+        .to_lowercase();
+    let s = s
+        .strip_suffix(".exe")
+        .or_else(|| s.strip_suffix(".app"))
+        .unwrap_or(&s)
+        .trim()
+        .to_string();
+    if s.is_empty()
+        || s.len() > 64
+        || !s
+            .chars()
+            .all(|c| c.is_alphanumeric() || matches!(c, '.' | '_' | '-' | ' '))
+    {
         return None;
     }
     if PROTECTED.contains(&s.as_str()) {
@@ -59,7 +108,12 @@ pub fn matches<'a>(process: &str, list: &'a [String]) -> Option<&'a String> {
     if PROTECTED.contains(&stem) {
         return None;
     }
-    list.iter().find(|e| stem == e.as_str() || stem.strip_prefix(e.as_str()).is_some_and(|r| r.starts_with('.')))
+    list.iter().find(|e| {
+        stem == e.as_str()
+            || stem
+                .strip_prefix(e.as_str())
+                .is_some_and(|r| r.starts_with('.'))
+    })
 }
 
 /// Anzeigename für die Meldung: "whatsapp" -> "WhatsApp", sonst erster Buchstabe groß.
@@ -70,7 +124,9 @@ pub fn display_name(entry: &str) -> String {
         "spotifast" => "SpotiFast".into(),
         _ => {
             let mut c = entry.chars();
-            c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default()
+            c.next()
+                .map(|f| f.to_uppercase().collect::<String>() + c.as_str())
+                .unwrap_or_default()
         }
     }
 }
@@ -91,9 +147,23 @@ pub trait Procs: Send + 'static {
 /// Systemeinstellungen bleiben für WLAN und Bluetooth offen. Store-Apps laufen unter Windows alle im
 /// ApplicationFrameHost (auch die Einstellungen): der bleibt, bis Teil 2 sie einzeln schließt.
 const MEGA_ALWAYS: &[&str] = &[
-    "systemsettings", "applicationframehost", "lockapp", "searchapp", "logonui", "consent", "credentialuibroker",
-    "focusguard", "focus guard", "system settings", "systemuiserver", "notificationcenter", "coreautha", "securityagent",
-    "universalaccessauthwarn", "bluetoothuiserver", "wifiagent",
+    "systemsettings",
+    "applicationframehost",
+    "lockapp",
+    "searchapp",
+    "logonui",
+    "consent",
+    "credentialuibroker",
+    "focusguard",
+    "focus guard",
+    "system settings",
+    "systemuiserver",
+    "notificationcenter",
+    "coreautha",
+    "securityagent",
+    "universalaccessauthwarn",
+    "bluetoothuiserver",
+    "wifiagent",
 ];
 
 /// Laufende Programme mit Fenster (Windows: exe-Name, Mac: App-Name). Für die App-Auswahl.
@@ -120,7 +190,12 @@ pub fn mega_allowed(process: &str, allow: &[String]) -> bool {
 }
 
 fn matches_any(stem: &str, list: &[String]) -> bool {
-    list.iter().any(|e| stem == e.as_str() || stem.strip_prefix(e.as_str()).is_some_and(|r| r.starts_with('.') || r.starts_with(' ')))
+    list.iter().any(|e| {
+        stem == e.as_str()
+            || stem
+                .strip_prefix(e.as_str())
+                .is_some_and(|r| r.starts_with('.') || r.starts_with(' '))
+    })
 }
 
 /// Was die App-Sperre tut.
@@ -131,7 +206,11 @@ pub enum Mode {
     /// Mega-Fokus: alle sichtbaren Apps beenden, außer `allow`.
     /// `clean_start`: erste Runde schließt auch die erlaubten (frischer Start, nicht nach Neustart der App).
     /// `watch`: erlaubte Apps, deren Start gemeldet wird (als "+name" über denselben Kanal).
-    AllowOnly { allow: Vec<String>, clean_start: bool, watch: Vec<String> },
+    AllowOnly {
+        allow: Vec<String>,
+        clean_start: bool,
+        watch: Vec<String>,
+    },
 }
 
 /// Meldung "App gestartet" im Kanal der App-Sperre: "+brave". Namen geschlossener Apps beginnen nie mit "+".
@@ -144,11 +223,23 @@ pub struct AppGuard {
 
 impl AppGuard {
     /// Prüft alle `every`, beendet Treffer und meldet den Anzeigenamen über `tx`.
-    pub fn start(list: Vec<String>, procs: impl Procs, every: Duration, tx: Sender<String>, wake: Arc<dyn Fn() + Send + Sync>) -> Self {
+    pub fn start(
+        list: Vec<String>,
+        procs: impl Procs,
+        every: Duration,
+        tx: Sender<String>,
+        wake: Arc<dyn Fn() + Send + Sync>,
+    ) -> Self {
         Self::start_mode(Mode::Block(list), procs, every, tx, wake)
     }
 
-    pub fn start_mode(mode: Mode, mut procs: impl Procs, every: Duration, tx: Sender<String>, wake: Arc<dyn Fn() + Send + Sync>) -> Self {
+    pub fn start_mode(
+        mode: Mode,
+        mut procs: impl Procs,
+        every: Duration,
+        tx: Sender<String>,
+        wake: Arc<dyn Fn() + Send + Sync>,
+    ) -> Self {
         let stop = Arc::new(AtomicBool::new(false));
         let st = stop.clone();
         let own = std::process::id();
@@ -156,7 +247,12 @@ impl AppGuard {
             let mut first = true;
             let mut running: Vec<String> = Vec::new();
             while !st.load(Ordering::SeqCst) {
-                if let Mode::AllowOnly { allow, clean_start, watch } = &mode {
+                if let Mode::AllowOnly {
+                    allow,
+                    clean_start,
+                    watch,
+                } = &mode
+                {
                     let mut hit: Option<String> = None;
                     let apps = procs.apps();
                     let none: Vec<String> = Vec::new();
@@ -167,7 +263,12 @@ impl AppGuard {
                         if pid == own || pid <= 4 || mega_allowed(&name, list) {
                             if !first || !*clean_start {
                                 let stem = name.to_lowercase();
-                                if let Some(w) = watch.iter().find(|w| matches_any(stem.strip_suffix(".exe").unwrap_or(&stem), std::slice::from_ref(*w))) {
+                                if let Some(w) = watch.iter().find(|w| {
+                                    matches_any(
+                                        stem.strip_suffix(".exe").unwrap_or(&stem),
+                                        std::slice::from_ref(*w),
+                                    )
+                                }) {
                                     if !now_running.contains(w) {
                                         now_running.push(w.clone());
                                     }
@@ -197,28 +298,28 @@ impl AppGuard {
                     if list.is_empty() {
                         // nichts zu tun
                     } else {
-                    let mut hit: Option<String> = None;
-                    // Prozessliste + Fenster-Apps (Mac: dort stehen die App-Namen, wie sie die App-Auswahl anbietet)
-                    let mut all = procs.list();
-                    for a in procs.apps() {
-                        if !all.iter().any(|(p, _)| *p == a.0) {
-                            all.push(a);
-                        }
-                    }
-                    for (pid, name) in all {
-                        if pid == own || pid <= 4 {
-                            continue;
-                        }
-                        if let Some(e) = matches(&name, list) {
-                            if procs.kill(pid) && hit.is_none() {
-                                hit = Some(display_name(e));
+                        let mut hit: Option<String> = None;
+                        // Prozessliste + Fenster-Apps (Mac: dort stehen die App-Namen, wie sie die App-Auswahl anbietet)
+                        let mut all = procs.list();
+                        for a in procs.apps() {
+                            if !all.iter().any(|(p, _)| *p == a.0) {
+                                all.push(a);
                             }
                         }
-                    }
-                    if let Some(h) = hit {
-                        let _ = tx.send(h);
-                        wake();
-                    }
+                        for (pid, name) in all {
+                            if pid == own || pid <= 4 {
+                                continue;
+                            }
+                            if let Some(e) = matches(&name, list) {
+                                if procs.kill(pid) && hit.is_none() {
+                                    hit = Some(display_name(e));
+                                }
+                            }
+                        }
+                        if let Some(h) = hit {
+                            let _ = tx.send(h);
+                            wake();
+                        }
                     }
                 }
                 let end = std::time::Instant::now() + every;
@@ -227,7 +328,10 @@ impl AppGuard {
                 }
             }
         });
-        AppGuard { stop, thread: Some(thread) }
+        AppGuard {
+            stop,
+            thread: Some(thread),
+        }
     }
 
     pub fn stop(&mut self) {
@@ -252,16 +356,29 @@ impl Procs for SystemProcs {
     fn list(&mut self) -> Vec<(u32, String)> {
         use windows::Win32::Foundation::CloseHandle;
         use windows::Win32::System::Diagnostics::ToolHelp::{
-            CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
+            CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
+            TH32CS_SNAPPROCESS,
         };
         let mut out = Vec::new();
         unsafe {
-            let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else { return out };
-            let mut e = PROCESSENTRY32W { dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
+            let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else {
+                return out;
+            };
+            let mut e = PROCESSENTRY32W {
+                dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32,
+                ..Default::default()
+            };
             if Process32FirstW(snap, &mut e).is_ok() {
                 loop {
-                    let len = e.szExeFile.iter().position(|&c| c == 0).unwrap_or(e.szExeFile.len());
-                    out.push((e.th32ProcessID, String::from_utf16_lossy(&e.szExeFile[..len])));
+                    let len = e
+                        .szExeFile
+                        .iter()
+                        .position(|&c| c == 0)
+                        .unwrap_or(e.szExeFile.len());
+                    out.push((
+                        e.th32ProcessID,
+                        String::from_utf16_lossy(&e.szExeFile[..len]),
+                    ));
                     if Process32NextW(snap, &mut e).is_err() {
                         break;
                     }
@@ -276,7 +393,9 @@ impl Procs for SystemProcs {
         use windows::Win32::Foundation::CloseHandle;
         use windows::Win32::System::Threading::{OpenProcess, TerminateProcess, PROCESS_TERMINATE};
         unsafe {
-            let Ok(h) = OpenProcess(PROCESS_TERMINATE, false, pid) else { return false };
+            let Ok(h) = OpenProcess(PROCESS_TERMINATE, false, pid) else {
+                return false;
+            };
             let ok = TerminateProcess(h, 1).is_ok();
             let _ = CloseHandle(h);
             ok
@@ -298,13 +417,22 @@ mod win_apps {
     use windows::core::BOOL;
     use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, RECT};
     use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
-    use windows::Win32::System::Threading::{OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION};
+    use windows::Win32::System::Threading::{
+        OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
+        PROCESS_QUERY_LIMITED_INFORMATION,
+    };
     use windows::Win32::UI::WindowsAndMessaging::{
-        EnumWindows, GetClassNameW, GetWindow, GetWindowLongW, GetWindowRect, GetWindowTextLengthW, GetWindowThreadProcessId,
-        IsWindowVisible, GWL_EXSTYLE, GW_OWNER, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
+        EnumWindows, GetClassNameW, GetWindow, GetWindowLongW, GetWindowRect, GetWindowTextLengthW,
+        GetWindowThreadProcessId, IsWindowVisible, GWL_EXSTYLE, GW_OWNER, WS_EX_LAYERED,
+        WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
     };
 
-    const SHELL: &[&str] = &["Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd"];
+    const SHELL: &[&str] = &[
+        "Progman",
+        "WorkerW",
+        "Shell_TrayWnd",
+        "Shell_SecondaryTrayWnd",
+    ];
 
     unsafe extern "system" fn each(h: HWND, lp: LPARAM) -> BOOL {
         let out = unsafe { &mut *(lp.0 as *mut Vec<u32>) };
@@ -317,7 +445,10 @@ mod win_apps {
             }
             // Werkzeug-Fenster, Overlays (Grafiktreiber, Aufnahme-Tools) und Fenster ohne Fokus sind keine "Apps"
             let ex = GetWindowLongW(h, GWL_EXSTYLE) as u32;
-            if ex & (WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0) != 0 || ex & (WS_EX_LAYERED.0 | WS_EX_TRANSPARENT.0) == (WS_EX_LAYERED.0 | WS_EX_TRANSPARENT.0) {
+            if ex & (WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0) != 0
+                || ex & (WS_EX_LAYERED.0 | WS_EX_TRANSPARENT.0)
+                    == (WS_EX_LAYERED.0 | WS_EX_TRANSPARENT.0)
+            {
                 return BOOL(1);
             }
             let mut r = RECT::default();
@@ -325,7 +456,10 @@ mod win_apps {
                 return BOOL(1);
             }
             let mut cloaked = 0u32;
-            if DwmGetWindowAttribute(h, DWMWA_CLOAKED, &mut cloaked as *mut u32 as *mut _, 4).is_ok() && cloaked != 0 {
+            if DwmGetWindowAttribute(h, DWMWA_CLOAKED, &mut cloaked as *mut u32 as *mut _, 4)
+                .is_ok()
+                && cloaked != 0
+            {
                 return BOOL(1);
             }
             let mut cls = [0u16; 64];
@@ -347,7 +481,12 @@ mod win_apps {
             let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
             let mut buf = [0u16; 1024];
             let mut len = buf.len() as u32;
-            let r = QueryFullProcessImageNameW(h, PROCESS_NAME_WIN32, windows::core::PWSTR(buf.as_mut_ptr()), &mut len);
+            let r = QueryFullProcessImageNameW(
+                h,
+                PROCESS_NAME_WIN32,
+                windows::core::PWSTR(buf.as_mut_ptr()),
+                &mut len,
+            );
             let _ = CloseHandle(h);
             r.ok()?;
             let full = String::from_utf16_lossy(&buf[..len as usize]);
@@ -361,7 +500,9 @@ mod win_apps {
         unsafe {
             let _ = EnumWindows(Some(each), LPARAM(&mut pids as *mut Vec<u32> as isize));
         }
-        pids.into_iter().filter_map(|p| exe_name(p).map(|n| (p, n))).collect()
+        pids.into_iter()
+            .filter_map(|p| exe_name(p).map(|n| (p, n)))
+            .collect()
     }
 }
 
@@ -387,7 +528,9 @@ impl Procs for SystemProcs {
 #[cfg(not(any(windows, target_os = "macos")))]
 impl Procs for SystemProcs {
     fn list(&mut self) -> Vec<(u32, String)> {
-        let Ok(rd) = std::fs::read_dir("/proc") else { return Vec::new() };
+        let Ok(rd) = std::fs::read_dir("/proc") else {
+            return Vec::new();
+        };
         rd.filter_map(|e| {
             let e = e.ok()?;
             let pid: u32 = e.file_name().to_str()?.parse().ok()?;
@@ -397,7 +540,11 @@ impl Procs for SystemProcs {
         .collect()
     }
     fn kill(&mut self, pid: u32) -> bool {
-        std::process::Command::new("kill").arg("-9").arg(pid.to_string()).status().is_ok_and(|s| s.success())
+        std::process::Command::new("kill")
+            .arg("-9")
+            .arg(pid.to_string())
+            .status()
+            .is_ok_and(|s| s.success())
     }
 }
 
@@ -408,14 +555,23 @@ mod tests {
 
     #[test]
     fn names_are_normalized_and_system_is_protected() {
-        assert_eq!(normalize_app(r#""C:\Program Files\WhatsApp\WhatsApp.exe""#).as_deref(), Some("whatsapp"));
+        assert_eq!(
+            normalize_app(r#""C:\Program Files\WhatsApp\WhatsApp.exe""#).as_deref(),
+            Some("whatsapp")
+        );
         assert_eq!(normalize_app(" ZapFast.EXE ").as_deref(), Some("zapfast"));
         assert_eq!(normalize_app("explorer.exe"), None);
-        assert_eq!(normalize_app("/Applications/WhatsApp.app/").as_deref(), Some("whatsapp"));
+        assert_eq!(
+            normalize_app("/Applications/WhatsApp.app/").as_deref(),
+            Some("whatsapp")
+        );
         assert_eq!(normalize_app("Finder"), None);
         assert_eq!(normalize_app("FocusGuard"), None);
         assert_eq!(normalize_app("rm -rf /"), None);
-        assert_eq!(normalize_apps(&["WhatsApp", "whatsapp.exe", "", "Discord"]), ["whatsapp", "discord"]);
+        assert_eq!(
+            normalize_apps(&["WhatsApp", "whatsapp.exe", "", "Discord"]),
+            ["whatsapp", "discord"]
+        );
     }
 
     #[test]
@@ -460,13 +616,31 @@ mod tests {
         ]));
         let (tx, rx) = std::sync::mpsc::channel();
         let allow = vec!["claude".to_string(), "spotify".to_string()];
-        let mode = Mode::AllowOnly { allow, clean_start: false, watch: vec![] };
-        let mut g = AppGuard::start_mode(mode, Fake(procs.clone()), Duration::from_millis(20), tx, Arc::new(|| {}));
+        let mode = Mode::AllowOnly {
+            allow,
+            clean_start: false,
+            watch: vec![],
+        };
+        let mut g = AppGuard::start_mode(
+            mode,
+            Fake(procs.clone()),
+            Duration::from_millis(20),
+            tx,
+            Arc::new(|| {}),
+        );
         std::thread::sleep(Duration::from_millis(200));
         // Start: alles auf einmal zu, ohne "Ätsch"
         assert!(rx.try_recv().is_err());
         let left: Vec<String> = procs.lock().unwrap().iter().map(|p| p.1.clone()).collect();
-        assert_eq!(left, ["Claude.exe", "Spotify.exe", "explorer.exe", "SystemSettings.exe"]);
+        assert_eq!(
+            left,
+            [
+                "Claude.exe",
+                "Spotify.exe",
+                "explorer.exe",
+                "SystemSettings.exe"
+            ]
+        );
         // später geöffnet: zu, mit Meldung
         procs.lock().unwrap().push((107, "WhatsApp.exe".into()));
         assert_eq!(rx.recv_timeout(Duration::from_secs(2)).unwrap(), "WhatsApp");
@@ -483,12 +657,29 @@ mod tests {
         ]));
         let (tx, rx) = std::sync::mpsc::channel();
         let allow = vec!["claude".to_string(), "brave".to_string()];
-        let mode = Mode::AllowOnly { allow, clean_start: true, watch: vec!["brave".into()] };
-        let mut g = AppGuard::start_mode(mode, Fake(procs.clone()), Duration::from_millis(20), tx, Arc::new(|| {}));
+        let mode = Mode::AllowOnly {
+            allow,
+            clean_start: true,
+            watch: vec!["brave".into()],
+        };
+        let mut g = AppGuard::start_mode(
+            mode,
+            Fake(procs.clone()),
+            Duration::from_millis(20),
+            tx,
+            Arc::new(|| {}),
+        );
         std::thread::sleep(Duration::from_millis(200));
         let left: Vec<String> = procs.lock().unwrap().iter().map(|p| p.1.clone()).collect();
-        assert_eq!(left, ["SystemSettings.exe"], "frischer Start: alles zu außer System");
-        assert!(rx.try_recv().is_err(), "kein Ätsch, keine Start-Meldung beim Aufräumen");
+        assert_eq!(
+            left,
+            ["SystemSettings.exe"],
+            "frischer Start: alles zu außer System"
+        );
+        assert!(
+            rx.try_recv().is_err(),
+            "kein Ätsch, keine Start-Meldung beim Aufräumen"
+        );
         // Claude öffnen: bleibt, keine Meldung. Brave öffnen: bleibt, Meldung "+brave" (einmal)
         procs.lock().unwrap().push((104, "Claude.exe".into()));
         procs.lock().unwrap().push((105, "brave.exe".into()));
@@ -502,12 +693,33 @@ mod tests {
     #[test]
     fn mega_allow_matching() {
         let a = vec!["claude".to_string(), "spotify".to_string()];
-        assert!(mega_allowed("Claude.exe", &a) && mega_allowed("Spotify", &a) && mega_allowed("Claude Helper", &a));
-        assert!(mega_allowed("Finder", &a) && mega_allowed("System Settings", &a) && mega_allowed("FocusGuard.exe", &a));
-        assert!(!mega_allowed("chrome.exe", &a) && !mega_allowed("ClaudeFake", &a) && !mega_allowed("Safari", &a));
-        let cut: Vec<String> = crate::config::DEFAULT_MEGA_CUT_APPS.iter().map(|s| s.to_string()).collect();
-        assert!(mega_allowed("Wondershare Filmora.exe", &cut) && mega_allowed("Filmora.exe", &cut) && mega_allowed("Wondershare NativePush.exe", &cut));
-        assert!(mega_allowed("spotifast.exe", &cut) && !mega_allowed("Wondershare Filmora.exe", &a));
+        assert!(
+            mega_allowed("Claude.exe", &a)
+                && mega_allowed("Spotify", &a)
+                && mega_allowed("Claude Helper", &a)
+        );
+        assert!(
+            mega_allowed("Finder", &a)
+                && mega_allowed("System Settings", &a)
+                && mega_allowed("FocusGuard.exe", &a)
+        );
+        assert!(
+            !mega_allowed("chrome.exe", &a)
+                && !mega_allowed("ClaudeFake", &a)
+                && !mega_allowed("Safari", &a)
+        );
+        let cut: Vec<String> = crate::config::DEFAULT_MEGA_CUT_APPS
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        assert!(
+            mega_allowed("Wondershare Filmora.exe", &cut)
+                && mega_allowed("Filmora.exe", &cut)
+                && mega_allowed("Wondershare NativePush.exe", &cut)
+        );
+        assert!(
+            mega_allowed("spotifast.exe", &cut) && !mega_allowed("Wondershare Filmora.exe", &a)
+        );
         assert!(mega_allowed("brave.exe", &cut) && mega_allowed("Brave Browser", &cut));
     }
 
@@ -520,7 +732,13 @@ mod tests {
             (300, "explorer.exe".to_string()),
         ]));
         let (tx, rx) = std::sync::mpsc::channel();
-        let mut g = AppGuard::start(vec!["whatsapp".into(), "explorer".into()], Fake(procs.clone()), Duration::from_millis(20), tx, Arc::new(|| {}));
+        let mut g = AppGuard::start(
+            vec!["whatsapp".into(), "explorer".into()],
+            Fake(procs.clone()),
+            Duration::from_millis(20),
+            tx,
+            Arc::new(|| {}),
+        );
         assert_eq!(rx.recv_timeout(Duration::from_secs(2)).unwrap(), "WhatsApp");
         // App wird neu gestartet: wieder beendet
         procs.lock().unwrap().push((102, "zapfast.exe".into()));

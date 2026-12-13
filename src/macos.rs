@@ -36,7 +36,11 @@ pub fn run_helper(args: &[String]) -> Result<(), String> {
         Ok(())
     } else {
         let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
-        Err(if err.is_empty() { format!("Helfer fehlgeschlagen ({})", out.status) } else { err })
+        Err(if err.is_empty() {
+            format!("Helfer fehlgeschlagen ({})", out.status)
+        } else {
+            err
+        })
     }
 }
 
@@ -57,7 +61,11 @@ fn run_as_admin(script: &str, prompt: &str) -> Result<(), String> {
         applescript_str(script),
         applescript_str(prompt)
     );
-    let out = Command::new("/usr/bin/osascript").arg("-e").arg(apple).output().map_err(|e| e.to_string())?;
+    let out = Command::new("/usr/bin/osascript")
+        .arg("-e")
+        .arg(apple)
+        .output()
+        .map_err(|e| e.to_string())?;
     if out.status.success() {
         return Ok(());
     }
@@ -70,7 +78,10 @@ fn run_as_admin(script: &str, prompt: &str) -> Result<(), String> {
 
 fn user_name() -> Result<String, String> {
     let u = std::env::var("USER").unwrap_or_default();
-    if !u.is_empty() && u.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-')) {
+    if !u.is_empty()
+        && u.chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+    {
         Ok(u)
     } else {
         Err("Benutzername unbekannt oder ungewöhnlich, Einrichtung nicht möglich.".into())
@@ -97,7 +108,10 @@ pub fn setup_script(exe: &str, user: &str) -> String {
 pub fn setup_helper() -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let script = setup_script(&exe.to_string_lossy(), &user_name()?);
-    run_as_admin(&script, "Focus Guard braucht einmalig dein Passwort, damit es Seiten sperren darf.")?;
+    run_as_admin(
+        &script,
+        "Focus Guard braucht einmalig dein Passwort, damit es Seiten sperren darf.",
+    )?;
     if helper_ready() {
         Ok(())
     } else {
@@ -120,7 +134,10 @@ pub fn remove_helper() -> Result<(), String> {
         return Ok(());
     }
     let script = format!("rm -f {} {}", sh_quote(SUDOERS), sh_quote(HELPER));
-    run_as_admin(&script, "Focus Guard entfernen: Passwort für das Löschen des Helfers.")
+    run_as_admin(
+        &script,
+        "Focus Guard entfernen: Passwort für das Löschen des Helfers.",
+    )
 }
 
 /// Läuft dieser Prozess als root? (nur dann darf der Helfer-Modus etwas tun)
@@ -129,8 +146,12 @@ pub fn is_root() -> bool {
 }
 
 pub fn flush_dns() {
-    let _ = Command::new("/usr/bin/dscacheutil").arg("-flushcache").output();
-    let _ = Command::new("/usr/bin/killall").args(["-HUP", "mDNSResponder"]).output();
+    let _ = Command::new("/usr/bin/dscacheutil")
+        .arg("-flushcache")
+        .output();
+    let _ = Command::new("/usr/bin/killall")
+        .args(["-HUP", "mDNSResponder"])
+        .output();
 }
 
 /// Meldung mit OK-Knopf.
@@ -140,7 +161,10 @@ pub fn message_box(text: &str, error: bool) {
         "display dialog {} with title \"Focus Guard\" buttons {{\"OK\"}} default button \"OK\" with icon {icon}",
         applescript_str(text)
     );
-    let _ = Command::new("/usr/bin/osascript").arg("-e").arg(script).output();
+    let _ = Command::new("/usr/bin/osascript")
+        .arg("-e")
+        .arg(script)
+        .output();
 }
 
 /// Ja/Nein-Frage.
@@ -158,7 +182,12 @@ pub fn ask(text: &str) -> bool {
 
 /// Laufende Prozesse (pid, Name). `ps -c` liefert nur den Programmnamen, z.B. "WhatsApp".
 pub fn processes() -> Vec<(u32, String)> {
-    let Ok(out) = Command::new("/bin/ps").args(["-axco", "pid=,comm="]).output() else { return Vec::new() };
+    let Ok(out) = Command::new("/bin/ps")
+        .args(["-axco", "pid=,comm="])
+        .output()
+    else {
+        return Vec::new();
+    };
     parse_ps(&String::from_utf8_lossy(&out.stdout))
 }
 
@@ -187,7 +216,10 @@ pub fn gui_apps() -> Vec<(u32, String)> {
         if pid <= 0 {
             continue;
         }
-        let name = app.localizedName().map(|n| n.to_string()).unwrap_or_default();
+        let name = app
+            .localizedName()
+            .map(|n| n.to_string())
+            .unwrap_or_default();
         if !name.is_empty() {
             out.push((pid as u32, name));
         }
@@ -211,15 +243,27 @@ mod tests {
 
     #[test]
     fn setup_script_quotes_paths_and_checks_rule() {
-        let s = setup_script("/Applications/Focus Guard.app/Contents/MacOS/FocusGuard", "emil");
+        let s = setup_script(
+            "/Applications/Focus Guard.app/Contents/MacOS/FocusGuard",
+            "emil",
+        );
         assert!(s.contains("cp '/Applications/Focus Guard.app/Contents/MacOS/FocusGuard' "));
-        assert!(s.contains("'emil ALL=(root) NOPASSWD: /Library/PrivilegedHelperTools/de.focusguard.hosts'"));
+        assert!(s.contains(
+            "'emil ALL=(root) NOPASSWD: /Library/PrivilegedHelperTools/de.focusguard.hosts'"
+        ));
         assert!(s.contains("visudo -cf"));
     }
 
     #[test]
     fn ps_output_is_parsed() {
         let p = parse_ps("  1 launchd\n 523 WhatsApp\n 600 Google Chrome Helper\n\n x bad\n");
-        assert_eq!(p, vec![(1, "launchd".into()), (523, "WhatsApp".into()), (600, "Google Chrome Helper".into())]);
+        assert_eq!(
+            p,
+            vec![
+                (1, "launchd".into()),
+                (523, "WhatsApp".into()),
+                (600, "Google Chrome Helper".into())
+            ]
+        );
     }
 }

@@ -13,8 +13,8 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use rcgen::{
-    BasicConstraints, CertificateParams, DistinguishedName, DnType, ExtendedKeyUsagePurpose, GeneralSubtree,
-    IsCa, Issuer, KeyPair, KeyUsagePurpose, NameConstraints, SerialNumber,
+    BasicConstraints, CertificateParams, DistinguishedName, DnType, ExtendedKeyUsagePurpose,
+    GeneralSubtree, IsCa, Issuer, KeyPair, KeyUsagePurpose, NameConstraints, SerialNumber,
 };
 use serde::{Deserialize, Serialize};
 use sha1::{Digest, Sha1};
@@ -40,7 +40,9 @@ fn err(e: impl std::fmt::Display) -> String {
 fn serial() -> SerialNumber {
     let mut b = [0u8; 15];
     // Zufall aus einem frischen Schlüssel ableiten: keine extra Abhängigkeit nötig
-    let k = KeyPair::generate().map(|k| k.serialize_der()).unwrap_or_default();
+    let k = KeyPair::generate()
+        .map(|k| k.serialize_der())
+        .unwrap_or_default();
     let h = Sha1::digest(&k);
     b.copy_from_slice(&h[..15]);
     b[0] &= 0x7f; // positiv
@@ -61,7 +63,10 @@ pub(crate) fn build_chain(domains: &[String], out_dir: &Path) -> Result<Built, S
     }
     std::fs::create_dir_all(out_dir).map_err(err)?;
     let now = time::OffsetDateTime::now_utc();
-    let (start, end) = (now - time::Duration::days(1), now + time::Duration::days(VALID_DAYS));
+    let (start, end) = (
+        now - time::Duration::days(1),
+        now + time::Duration::days(VALID_DAYS),
+    );
 
     let mut ca_dn = DistinguishedName::new();
     ca_dn.push(DnType::CommonName, CA_CN);
@@ -72,7 +77,10 @@ pub(crate) fn build_chain(domains: &[String], out_dir: &Path) -> Result<Built, S
     ca.is_ca = IsCa::Ca(BasicConstraints::Constrained(0));
     ca.key_usages = vec![KeyUsagePurpose::KeyCertSign, KeyUsagePurpose::CrlSign];
     ca.name_constraints = Some(NameConstraints {
-        permitted_subtrees: domains.iter().map(|d| GeneralSubtree::DnsName(d.clone())).collect(),
+        permitted_subtrees: domains
+            .iter()
+            .map(|d| GeneralSubtree::DnsName(d.clone()))
+            .collect(),
         excluded_subtrees: vec![],
     });
     ca.not_before = start;
@@ -87,7 +95,8 @@ pub(crate) fn build_chain(domains: &[String], out_dir: &Path) -> Result<Built, S
         sans.push(format!("*.{d}"));
     }
     let mut leaf = CertificateParams::new(sans).map_err(err)?;
-    leaf.distinguished_name.push(DnType::CommonName, domains[0].as_str());
+    leaf.distinguished_name
+        .push(DnType::CommonName, domains[0].as_str());
     leaf.is_ca = IsCa::ExplicitNoCa;
     leaf.key_usages = vec![KeyUsagePurpose::DigitalSignature];
     leaf.extended_key_usages = vec![ExtendedKeyUsagePurpose::ServerAuth];
@@ -110,8 +119,16 @@ pub(crate) fn build_chain(domains: &[String], out_dir: &Path) -> Result<Built, S
     // Schlüsselbund/Speicher suchen, das Vertrauen allein reicht. Mac/Brave scheiterte sonst ("offline").
     let chain = format!("{}{}", leaf_cert.pem(), ca_cert.pem());
     write_atomic(&out_dir.join("leaf.pem"), chain.as_bytes()).map_err(err)?;
-    write_atomic(&out_dir.join("leaf.key"), leaf_key.serialize_pem().as_bytes()).map_err(err)?;
-    write_atomic(&out_dir.join("meta.json"), serde_json::to_string(&meta).unwrap().as_bytes()).map_err(err)?;
+    write_atomic(
+        &out_dir.join("leaf.key"),
+        leaf_key.serialize_pem().as_bytes(),
+    )
+    .map_err(err)?;
+    write_atomic(
+        &out_dir.join("meta.json"),
+        serde_json::to_string(&meta).unwrap().as_bytes(),
+    )
+    .map_err(err)?;
     drop(issuer);
     Ok(Built {
         meta,
@@ -121,7 +138,10 @@ pub(crate) fn build_chain(domains: &[String], out_dir: &Path) -> Result<Built, S
 }
 
 pub fn thumbprint(der: &[u8]) -> String {
-    Sha1::digest(der).iter().map(|b| format!("{b:02X}")).collect()
+    Sha1::digest(der)
+        .iter()
+        .map(|b| format!("{b:02X}"))
+        .collect()
 }
 
 // ---------- Windows-Zertifikatsspeicher ----------
@@ -148,7 +168,14 @@ fn certutil(args: &[&str]) -> Result<(bool, String), String> {
     if text.is_empty() {
         text = String::from_utf8_lossy(&out.stderr).trim().to_string();
     }
-    let tail: String = text.chars().rev().take(400).collect::<Vec<_>>().into_iter().rev().collect();
+    let tail: String = text
+        .chars()
+        .rev()
+        .take(400)
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .collect();
     Ok((out.status.success(), tail))
 }
 
@@ -157,7 +184,9 @@ impl CertStore for WindowsStore {
         let p = ca_cer.to_string_lossy();
         match certutil(&["-addstore", "-f", "Root", &p])? {
             (true, _) => Ok(()),
-            (false, t) => Err(format!("Zertifikat konnte nicht installiert werden (Administrator-Rechte?):\n{t}")),
+            (false, t) => Err(format!(
+                "Zertifikat konnte nicht installiert werden (Administrator-Rechte?):\n{t}"
+            )),
         }
     }
     fn remove(&self, thumbprint: &str) -> Result<(), String> {
@@ -187,9 +216,20 @@ fn security(args: &[&str]) -> Result<(bool, String), String> {
     let mut text = String::from_utf8_lossy(&out.stdout).trim().to_string();
     let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
     if !err.is_empty() {
-        text = if text.is_empty() { err } else { format!("{text}\n{err}") };
+        text = if text.is_empty() {
+            err
+        } else {
+            format!("{text}\n{err}")
+        };
     }
-    let tail: String = text.chars().rev().take(400).collect::<Vec<_>>().into_iter().rev().collect();
+    let tail: String = text
+        .chars()
+        .rev()
+        .take(400)
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .collect();
     Ok((out.status.success(), tail))
 }
 
@@ -206,7 +246,9 @@ impl CertStore for MacStore {
         let p = ca_cer.to_string_lossy();
         // -k: ausdrücklich in den Anmelde-Schlüsselbund. Ohne landete nur die Vertrauenseinstellung dort, nicht das
         // Zertifikat: Focus Guard fand es beim nächsten Start nicht und fragte jedes Mal wieder nach dem Passwort.
-        let login = std::env::var("HOME").map(|h| format!("{h}/Library/Keychains/login.keychain-db")).unwrap_or_default();
+        let login = std::env::var("HOME")
+            .map(|h| format!("{h}/Library/Keychains/login.keychain-db"))
+            .unwrap_or_default();
         let mut args = vec!["add-trusted-cert", "-r", "trustRoot", "-p", "ssl"];
         if !login.is_empty() && std::path::Path::new(&login).exists() {
             args.extend(["-k", login.as_str()]);
@@ -230,7 +272,11 @@ impl CertStore for MacStore {
     }
     fn contains(&self, thumbprint: &str) -> bool {
         security(&["find-certificate", "-a", "-Z", "-c", CA_CN])
-            .map(|(_, t)| parse_sha1_hashes(&t).iter().any(|h| h == &thumbprint.to_uppercase()))
+            .map(|(_, t)| {
+                parse_sha1_hashes(&t)
+                    .iter()
+                    .any(|h| h == &thumbprint.to_uppercase())
+            })
             .unwrap_or(false)
     }
 }
@@ -253,7 +299,10 @@ pub struct HttpsPage {
 
 impl HttpsPage {
     pub fn new(base_dir: &Path, store: Arc<dyn CertStore>) -> Self {
-        HttpsPage { dir: base_dir.join("blockpage"), store }
+        HttpsPage {
+            dir: base_dir.join("blockpage"),
+            store,
+        }
     }
 
     pub fn system() -> Self {
@@ -275,7 +324,8 @@ impl HttpsPage {
     }
 
     pub fn installed(&self) -> bool {
-        self.meta().is_some_and(|m| self.store.contains(&m.thumbprint))
+        self.meta()
+            .is_some_and(|m| self.store.contains(&m.thumbprint))
     }
 
     pub fn is_current(&self, domains: &[String]) -> bool {
@@ -319,29 +369,51 @@ impl HttpsPage {
     /// Echter Test: temporärer Server mit unserem Zertifikat, Verbindung über den Windows-Speicher.
     /// `root_der` nur für Tests, statt der System-Zertifikate.
     pub fn verify(&self, domains: &[String], root_der: Option<&[u8]>) -> (bool, String) {
-        let Some(tls) = self.tls_paths() else { return (false, "Noch kein Zertifikat erzeugt.".into()) };
-        let Some(first) = domains.first() else { return (false, "Keine Domains.".into()) };
+        let Some(tls) = self.tls_paths() else {
+            return (false, "Noch kein Zertifikat erzeugt.".into());
+        };
+        let Some(first) = domains.first() else {
+            return (false, "Keine Domains.".into());
+        };
         let host = format!("www.{first}");
         let leaf = tls.0.clone();
         let srv = crate::blockpage::BlockPageServer::start(Arc::new(|| 0.0), Some(tls), 0, 0);
         let Some(port) = srv.https_port else {
-            return (false, format!("Testserver ließ sich nicht starten: {}", srv.problems.join("; ")));
+            return (
+                false,
+                format!(
+                    "Testserver ließ sich nicht starten: {}",
+                    srv.problems.join("; ")
+                ),
+            );
         };
         // Mac: rustls-native-certs sieht frisch vom Benutzer vertraute Zertifikate oft nicht. Darum dort
         // (1) die Sperrseite mit unserer eigenen CA prüfen und (2) das Vertrauen mit Apples eigener Prüfung,
         // derselben, die Safari und Chrome machen.
-        let own_ca = if cfg!(target_os = "macos") && root_der.is_none() { std::fs::read(self.dir.join("ca.cer")).ok() } else { None };
+        let own_ca = if cfg!(target_os = "macos") && root_der.is_none() {
+            std::fs::read(self.dir.join("ca.cer")).ok()
+        } else {
+            None
+        };
         let root = root_der.or(own_ca.as_deref());
         match fetch_tls(port, &host, root) {
             // Text unabhängig von Lern-/Schneidefokus
             Ok(body) if body.to_uppercase().contains("NEIN, NOCH NICHT") => {}
-            Ok(_) => return (false, "Verbindung klappt, aber die Sperrseite kam nicht an.".into()),
+            Ok(_) => {
+                return (
+                    false,
+                    "Verbindung klappt, aber die Sperrseite kam nicht an.".into(),
+                )
+            }
             Err(e) => return (false, e),
         }
         if cfg!(target_os = "macos") && root_der.is_none() {
             return mac_trusts(&leaf, &host);
         }
-        (true, "Windows vertraut dem Zertifikat. Die Sperrseite erscheint auch bei https.".into())
+        (
+            true,
+            "Windows vertraut dem Zertifikat. Die Sperrseite erscheint auch bei https.".into(),
+        )
     }
 
     pub fn teardown(&self) -> Result<(), String> {
@@ -356,7 +428,10 @@ impl HttpsPage {
 }
 
 fn now() -> f64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs_f64()
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs_f64()
 }
 
 pub(crate) fn fetch_tls(port: u16, host: &str, root_der: Option<&[u8]>) -> Result<String, String> {
@@ -365,7 +440,9 @@ pub(crate) fn fetch_tls(port: u16, host: &str, root_der: Option<&[u8]>) -> Resul
 
     let mut roots = rustls::RootCertStore::empty();
     match root_der {
-        Some(d) => roots.add(CertificateDer::from(d.to_vec())).map_err(|e| format!("Test-CA: {e}"))?,
+        Some(d) => roots
+            .add(CertificateDer::from(d.to_vec()))
+            .map_err(|e| format!("Test-CA: {e}"))?,
         None => {
             for c in rustls_native_certs::load_native_certs().certs {
                 let _ = roots.add(c);
@@ -380,18 +457,27 @@ pub(crate) fn fetch_tls(port: u16, host: &str, root_der: Option<&[u8]>) -> Resul
         .with_no_client_auth();
     let name = ServerName::try_from(host.to_string()).map_err(|e| e.to_string())?;
     let conn = rustls::ClientConnection::new(Arc::new(cfg), name).map_err(|e| e.to_string())?;
-    let sock = std::net::TcpStream::connect(("127.0.0.1", port)).map_err(|e| format!("Test fehlgeschlagen: {e}"))?;
+    let sock = std::net::TcpStream::connect(("127.0.0.1", port))
+        .map_err(|e| format!("Test fehlgeschlagen: {e}"))?;
     sock.set_read_timeout(Some(Duration::from_secs(5))).ok();
     let mut s = rustls::StreamOwned::new(conn, sock);
     let map = |e: std::io::Error| {
         let m = e.to_string();
         if m.contains("certificate") || m.contains("Certificate") {
-            format!("{} vertraut dem Zertifikat nicht ({m}).", if cfg!(target_os = "macos") { "Der Mac" } else { "Windows" })
+            format!(
+                "{} vertraut dem Zertifikat nicht ({m}).",
+                if cfg!(target_os = "macos") {
+                    "Der Mac"
+                } else {
+                    "Windows"
+                }
+            )
         } else {
             format!("Test fehlgeschlagen: {m}")
         }
     };
-    s.write_all(format!("GET / HTTP/1.0\r\nHost: {host}\r\n\r\n").as_bytes()).map_err(map)?;
+    s.write_all(format!("GET / HTTP/1.0\r\nHost: {host}\r\n\r\n").as_bytes())
+        .map_err(map)?;
     let mut out = Vec::new();
     match s.read_to_end(&mut out) {
         Ok(_) => {}
@@ -463,7 +549,9 @@ mod tests {
         assert!(!store.contains(&m1.thumbprint) && store.contains(&m2.thumbprint));
 
         hp.teardown().unwrap();
-        assert!(store.0.lock().unwrap().is_empty() && hp.meta().is_none() && hp.tls_paths().is_none());
+        assert!(
+            store.0.lock().unwrap().is_empty() && hp.meta().is_none() && hp.tls_paths().is_none()
+        );
     }
 
     #[test]
@@ -482,7 +570,10 @@ mod tests {
         std::fs::write(evil_dir.path().join("leaf.key"), evil_key.serialize_pem()).unwrap();
         let srv = crate::blockpage::BlockPageServer::start(
             Arc::new(|| 0.0),
-            Some((evil_dir.path().join("leaf.pem"), evil_dir.path().join("leaf.key"))),
+            Some((
+                evil_dir.path().join("leaf.pem"),
+                evil_dir.path().join("leaf.key"),
+            )),
             0,
             0,
         );
@@ -503,7 +594,10 @@ mod tests {
     #[test]
     fn mac_keychain_hashes_are_read() {
         let out = "SHA-256 hash: 00\nSHA-1 hash: ab12CD\nkeychain: \"/x\"\n  SHA-1 hash: FFEE\n";
-        assert_eq!(parse_sha1_hashes(out), vec!["AB12CD".to_string(), "FFEE".to_string()]);
+        assert_eq!(
+            parse_sha1_hashes(out),
+            vec!["AB12CD".to_string(), "FFEE".to_string()]
+        );
     }
 
     #[test]

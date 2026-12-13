@@ -1,6 +1,9 @@
 //! Dialoge: Notausstieg (3 Schritte), gesperrte Seiten, https-Einrichtung, Meldungen.
 
-use eframe::egui::{self, Align, Color32, CornerRadius, Event, Key, Layout, RichText, Stroke, TextEdit, Ui};
+use eframe::egui::{
+    self, pos2, vec2, Align, Color32, CornerRadius, Event, Key, Layout, RichText, Stroke, TextEdit,
+    Ui,
+};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
@@ -37,17 +40,29 @@ pub struct Emergency {
 
 impl Emergency {
     pub fn new(remaining_min: u32) -> Self {
-        Emergency { step: 0, reason: String::new(), phrase: String::new(), countdown_from: None, remaining_min }
+        Emergency {
+            step: 0,
+            reason: String::new(),
+            phrase: String::new(),
+            countdown_from: None,
+            remaining_min,
+        }
     }
 
     fn left(&self) -> f32 {
-        self.countdown_from.map(|t| (COUNTDOWN_S - t.elapsed().as_secs_f32()).max(0.0)).unwrap_or(COUNTDOWN_S)
+        self.countdown_from
+            .map(|t| (COUNTDOWN_S - t.elapsed().as_secs_f32()).max(0.0))
+            .unwrap_or(COUNTDOWN_S)
     }
 
     /// Done(reason) = Fokus beenden.
     pub fn ui(&mut self, ui: &mut Ui) -> Outcome<String> {
         ui.set_width(width(ui, 560.0));
-        ui.label(RichText::new(format!("Schritt {} von 3", self.step + 1)).font(bold(14.0)).color(MUTE));
+        ui.label(
+            RichText::new(format!("Schritt {} von 3", self.step + 1))
+                .font(bold(14.0))
+                .color(MUTE),
+        );
         super::widgets::rule(ui, 3.0);
         ui.add_space(6.0);
         let ok = match self.step {
@@ -95,9 +110,12 @@ impl Emergency {
                         "Noch {} Sekunden. Überleg kurz, ob das wirklich nötig ist. Danach kannst du beenden.",
                         left.ceil() as u32
                     ));
-                    ui.ctx().request_repaint_after(std::time::Duration::from_millis(50));
+                    ui.ctx()
+                        .request_repaint_after(std::time::Duration::from_millis(50));
                 } else {
-                    ui.label("Jetzt kannst du den Fokus beenden. Die Seiten werden sofort freigegeben.");
+                    ui.label(
+                        "Jetzt kannst du den Fokus beenden. Die Seiten werden sofort freigegeben.",
+                    );
                 }
                 super::widgets::progress(ui, 1.0 - left / COUNTDOWN_S);
                 left <= 0.0
@@ -110,8 +128,14 @@ impl Emergency {
                 out = Outcome::Cancel;
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let label = if self.step == 2 { "Fokus beenden" } else { "Weiter" };
-                let enter = ok && self.step < 2 && ui.input(|i| i.key_pressed(Key::Enter) && !i.modifiers.shift);
+                let label = if self.step == 2 {
+                    "Fokus beenden"
+                } else {
+                    "Weiter"
+                };
+                let enter = ok
+                    && self.step < 2
+                    && ui.input(|i| i.key_pressed(Key::Enter) && !i.modifiers.shift);
                 if solid_button(ui, label, ok).clicked() || enter {
                     match self.step {
                         0 => self.step = 1,
@@ -168,14 +192,23 @@ impl Sites {
         Self::for_profile("Lernen", list, apps, readonly)
     }
 
-    pub fn for_profile(profile: &'static str, list: &[String], apps: &[String], readonly: bool) -> Self {
+    pub fn for_profile(
+        profile: &'static str,
+        list: &[String],
+        apps: &[String],
+        readonly: bool,
+    ) -> Self {
         Sites {
             profile,
             sched: None,
             text: list.join("\n"),
             apps: AppPicker::new(apps),
             learned: crate::learn::count(),
-            msg: if readonly { "Während des Fokus gesperrt. Das ist Absicht.".into() } else { String::new() },
+            msg: if readonly {
+                "Während des Fokus gesperrt. Das ist Absicht.".into()
+            } else {
+                String::new()
+            },
             readonly,
         }
     }
@@ -183,13 +216,20 @@ impl Sites {
     fn domains(&mut self) -> Option<Vec<String>> {
         let lines: Vec<&str> = self.text.lines().filter(|l| !l.trim().is_empty()).collect();
         let domains = crate::config::normalize_blocklist(&lines);
-        let bad: Vec<&str> =
-            lines.iter().filter(|l| crate::config::normalize_domain(l).is_none()).map(|l| l.trim()).collect();
+        let bad: Vec<&str> = lines
+            .iter()
+            .filter(|l| crate::config::normalize_domain(l).is_none())
+            .map(|l| l.trim())
+            .collect();
         if domains.is_empty() {
             self.msg = "Trag mindestens einen gültigen Link ein, z.B. youtube.com.".into();
             return None;
         }
-        self.msg = if bad.is_empty() { String::new() } else { format!("Keine Domain, wird ignoriert: {}", bad.join(", ")) };
+        self.msg = if bad.is_empty() {
+            String::new()
+        } else {
+            format!("Keine Domain, wird ignoriert: {}", bad.join(", "))
+        };
         Some(domains)
     }
 
@@ -199,7 +239,13 @@ impl Sites {
         if self.apps.open {
             ui.label(RichText::new("Apps zum Sperren").font(black(28.0)));
             super::widgets::rule(ui, 3.0);
-            ui.label(RichText::new(format!("Antippen zum An- und Abwählen. Gilt beim {}.", self.profile)).color(MUTE));
+            ui.label(
+                RichText::new(format!(
+                    "Antippen zum An- und Abwählen. Gilt beim {}.",
+                    self.profile
+                ))
+                .color(MUTE),
+            );
             self.apps.ui(ui, self.readonly, "");
             ui.add_space(8.0);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -220,20 +266,26 @@ impl Sites {
         );
         // mit Zeitplan-Bereich etwas niedriger, damit der Dialog ins Fenster passt
         let list_h = if self.sched.is_some() { 130.0 } else { 200.0 };
-        egui::ScrollArea::vertical().id_salt("sites").max_height(list_h).show(ui, |ui| {
-            ui.add_enabled(
-                !self.readonly,
-                TextEdit::multiline(&mut self.text)
-                    .hint_text("https://www.youtube.com\ninstagram.com\ntiktok.com")
-                    .desired_rows(if self.sched.is_some() { 5 } else { 7 })
-                    .desired_width(f32::INFINITY)
-                    .margin(egui::Margin::symmetric(12, 10)),
-            );
-        });
+        egui::ScrollArea::vertical()
+            .id_salt("sites")
+            .max_height(list_h)
+            .show(ui, |ui| {
+                ui.add_enabled(
+                    !self.readonly,
+                    TextEdit::multiline(&mut self.text)
+                        .hint_text("https://www.youtube.com\ninstagram.com\ntiktok.com")
+                        .desired_rows(if self.sched.is_some() { 5 } else { 7 })
+                        .desired_width(f32::INFINITY)
+                        .margin(egui::Margin::symmetric(12, 10)),
+                );
+            });
         ui.add_space(6.0);
         ui.label(RichText::new("Gesperrte Apps").font(bold(17.0)));
-        ui.label(RichText::new("Werden im Fokus sofort beendet. Antippen zum Entfernen.").color(MUTE));
-        self.apps.ui(ui, self.readonly, "Apps zum Sperren auswählen …");
+        ui.label(
+            RichText::new("Werden im Fokus sofort beendet. Antippen zum Entfernen.").color(MUTE),
+        );
+        self.apps
+            .ui(ui, self.readonly, "Apps zum Sperren auswählen …");
         if !self.msg.is_empty() {
             ui.label(RichText::new(&self.msg).font(bold(14.0)).color(RED));
         }
@@ -252,7 +304,13 @@ impl Sites {
             super::widgets::rule(ui, 2.0);
             ui.label(RichText::new("Zeitplan").font(bold(17.0)));
             if sc.locked {
-                ui.label(RichText::new(format!("Läuft gerade bis {} Uhr. Liste und Zeitplan lassen sich danach ändern.", sc.until)).color(MUTE));
+                ui.label(
+                    RichText::new(format!(
+                        "Läuft gerade bis {} Uhr. Liste und Zeitplan lassen sich danach ändern.",
+                        sc.until
+                    ))
+                    .color(MUTE),
+                );
             } else {
                 ui.label(
                     RichText::new("Diese Seiten auch ohne Fokus täglich sperren. Auf der Sperrseite gibt es sie mit Grund kurz frei.")
@@ -265,9 +323,17 @@ impl Sites {
                         sc.on = !sc.on;
                     }
                     ui.label("täglich von");
-                    ui.add(TextEdit::singleline(&mut sc.from).desired_width(76.0).hint_text("9:00"));
+                    ui.add(
+                        TextEdit::singleline(&mut sc.from)
+                            .desired_width(76.0)
+                            .hint_text("9:00"),
+                    );
                     ui.label("bis");
-                    ui.add(TextEdit::singleline(&mut sc.to).desired_width(76.0).hint_text("21:00"));
+                    ui.add(
+                        TextEdit::singleline(&mut sc.to)
+                            .desired_width(76.0)
+                            .hint_text("21:00"),
+                    );
                     ui.label("Uhr");
                 });
             });
@@ -284,7 +350,9 @@ impl Sites {
                 });
             }
             HttpsState::On => {
-                ui.label("Sperrseite bei https: eingerichtet. Das Zertifikat gilt nur für deine Liste.");
+                ui.label(
+                    "Sperrseite bei https: eingerichtet. Das Zertifikat gilt nur für deine Liste.",
+                );
                 ui.horizontal(|ui| {
                     if ghost_button(ui, "Zertifikat entfernen", !self.readonly).clicked() {
                         act = SitesAction::HttpsOff;
@@ -309,7 +377,11 @@ impl Sites {
         }
         ui.add_space(8.0);
         ui.horizontal(|ui| {
-            let close = if self.readonly { "Schließen" } else { "Abbrechen" };
+            let close = if self.readonly {
+                "Schließen"
+            } else {
+                "Abbrechen"
+            };
             if ghost_button(ui, close, true).clicked() {
                 act = SitesAction::Cancel;
             }
@@ -317,10 +389,12 @@ impl Sites {
                 if solid_button(ui, "Speichern", !self.readonly).clicked() {
                     if let Some(d) = self.domains() {
                         let sched = match &self.sched {
-                            Some(sc) if !sc.locked => match (parse_clock(&sc.from), parse_clock(&sc.to)) {
-                                (Some(f), Some(t)) if f != t => Some(Some((sc.on, f, t))),
-                                _ => None,
-                            },
+                            Some(sc) if !sc.locked => {
+                                match (parse_clock(&sc.from), parse_clock(&sc.to)) {
+                                    (Some(f), Some(t)) if f != t => Some(Some((sc.on, f, t))),
+                                    _ => None,
+                                }
+                            }
                             _ => Some(None),
                         };
                         if sched.is_none() {
@@ -334,6 +408,211 @@ impl Sites {
         });
         act
     }
+}
+
+// ---------- Ausschnitt des eigenen Tons ----------
+
+/// "1:02"
+fn mmss(s: f32) -> String {
+    let s = s.max(0.0).round() as u32;
+    format!("{}:{:02}", s / 60, s % 60)
+}
+
+type Loaded = Arc<Mutex<Option<Result<Arc<crate::alarm::ClipSource>, String>>>>;
+
+/// Wellenform mit verschiebbarem Fenster (wie die Track-Vorschau bei Spotify).
+pub struct ClipEditor {
+    pub name: String,
+    loaded: Loaded,
+    peaks: Vec<f32>,
+    pub start: f32,
+    pub len: f32,
+    /// Start noch nicht gesetzt: beim Laden den lautesten Teil vorschlagen
+    suggest: bool,
+    grab: Option<f32>,
+}
+
+pub enum ClipAction {
+    None,
+    Preview,
+    Save,
+    Cancel,
+}
+
+impl ClipEditor {
+    /// Datei im Hintergrund einlesen. `start` None = lautesten Teil vorschlagen.
+    pub fn open(
+        path: std::path::PathBuf,
+        name: String,
+        start: Option<f32>,
+        len: f32,
+        ctx: &egui::Context,
+    ) -> Self {
+        let loaded: Loaded = Arc::new(Mutex::new(None));
+        let slot = loaded.clone();
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let r = crate::alarm::ClipSource::load(&path).map(Arc::new);
+            if let Ok(mut g) = slot.lock() {
+                *g = Some(r);
+            }
+            ctx.request_repaint();
+        });
+        ClipEditor {
+            name,
+            loaded,
+            peaks: Vec::new(),
+            start: start.unwrap_or(0.0),
+            len,
+            suggest: start.is_none(),
+            grab: None,
+        }
+    }
+
+    pub fn source(&self) -> Option<Arc<crate::alarm::ClipSource>> {
+        self.loaded
+            .lock()
+            .ok()
+            .and_then(|g| g.as_ref().and_then(|r| r.as_ref().ok().cloned()))
+    }
+}
+
+pub fn clip_editor(ui: &mut Ui, e: &mut ClipEditor) -> ClipAction {
+    ui.set_width(width(ui, 560.0));
+    ui.label(RichText::new("Ausschnitt wählen").font(black(26.0)));
+    super::widgets::rule(ui, 3.0);
+    ui.label(RichText::new(&e.name).font(bold(14.0)));
+    ui.label(
+        RichText::new(
+            "Zieh das helle Fenster auf die Stelle, die spielen soll, wenn der Fokus fertig ist.",
+        )
+        .color(MUTE),
+    );
+    ui.add_space(8.0);
+    let mut act = ClipAction::None;
+    let state = e.loaded.lock().ok().and_then(|g| {
+        g.as_ref()
+            .map(|r| r.as_ref().map(|s| s.clone()).map_err(|m| m.clone()))
+    });
+    let src = match state {
+        None => {
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.label(RichText::new("Datei wird gelesen …").color(MUTE));
+            });
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_millis(150));
+            None
+        }
+        Some(Err(m)) => {
+            ui.label(RichText::new(m).font(bold(14.0)).color(RED));
+            None
+        }
+        Some(Ok(s)) => Some(s),
+    };
+    if let Some(src) = &src {
+        let total = src.secs();
+        if e.peaks.is_empty() {
+            e.peaks = src.peaks(160);
+            if e.suggest {
+                e.start = src.loudest(e.len);
+                e.suggest = false;
+            }
+            (e.start, e.len) = src.clamp(e.start, e.len);
+        }
+        // Wellenform
+        let w = ui.available_width();
+        let (rect, resp) = ui.allocate_exact_size(vec2(w, 96.0), egui::Sense::click_and_drag());
+        let to_s = |x: f32| ((x - rect.left()) / rect.width()).clamp(0.0, 1.0) * total;
+        let to_x = |s: f32| rect.left() + s / total.max(0.001) * rect.width();
+        if let Some(pos) = resp.interact_pointer_pos() {
+            let t = to_s(pos.x);
+            if resp.drag_started() || resp.clicked() {
+                // Im Fenster gegriffen: mitziehen; daneben: Fenster dorthin (Mitte unter den Zeiger)
+                e.grab = Some(if t >= e.start && t <= e.start + e.len {
+                    t - e.start
+                } else {
+                    e.len / 2.0
+                });
+            }
+            if let Some(g) = e.grab {
+                e.start = src.clamp(t - g, e.len).0;
+            }
+        }
+        if resp.drag_stopped() || resp.clicked() {
+            e.grab = None;
+        }
+        let p = ui.painter_at(rect);
+        let n = e.peaks.len().max(1);
+        let bw = rect.width() / n as f32;
+        let (wa, wb) = (to_x(e.start), to_x(e.start + e.len));
+        for (i, v) in e.peaks.iter().enumerate() {
+            let x = rect.left() + (i as f32 + 0.5) * bw;
+            let h = (v * (rect.height() - 8.0)).max(2.0);
+            let inside = x >= wa && x <= wb;
+            let col = if inside { INK } else { LINE };
+            p.line_segment(
+                [
+                    pos2(x, rect.center().y - h / 2.0),
+                    pos2(x, rect.center().y + h / 2.0),
+                ],
+                Stroke::new((bw * 0.6).max(1.0), col),
+            );
+        }
+        let win = egui::Rect::from_min_max(pos2(wa, rect.top()), pos2(wb, rect.bottom()));
+        p.rect_filled(win, CornerRadius::same(8), INK.gamma_multiply(0.10));
+        p.rect_stroke(
+            win,
+            CornerRadius::same(8),
+            Stroke::new(2.0, INK),
+            egui::StrokeKind::Inside,
+        );
+        if resp.hovered() {
+            ui.ctx().set_cursor_icon(if e.grab.is_some() {
+                egui::CursorIcon::Grabbing
+            } else {
+                egui::CursorIcon::Grab
+            });
+        }
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(mmss(e.start)).font(bold(14.0)));
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.label(RichText::new(mmss(e.start + e.len)).font(bold(14.0)));
+                ui.label(RichText::new(format!("von {}", mmss(total))).color(MUTE));
+            });
+        });
+        ui.add_space(4.0);
+        ui.horizontal_wrapped(|ui| {
+            ui.label(RichText::new("Länge").font(bold(14.0)));
+            for l in crate::alarm::CLIP_LENGTHS {
+                let lf = l as f32;
+                let fits = lf <= total + 0.5;
+                let on = (e.len - lf.min(total)).abs() < 0.05;
+                let r = ui
+                    .add_enabled_ui(fits, |ui| super::widgets::chip(ui, &format!("{l} s"), on))
+                    .inner;
+                if r.clicked() {
+                    let mid = e.start + e.len / 2.0;
+                    (e.start, e.len) = src.clamp(mid - lf / 2.0, lf);
+                }
+            }
+        });
+    }
+    ui.add_space(10.0);
+    ui.horizontal(|ui| {
+        if ghost_button(ui, "Abbrechen", true).clicked() {
+            act = ClipAction::Cancel;
+        }
+        if ghost_button(ui, "Anhören", src.is_some()).clicked() {
+            act = ClipAction::Preview;
+        }
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if solid_button(ui, "Übernehmen", src.is_some()).clicked() {
+                act = ClipAction::Save;
+            }
+        });
+    });
+    act
 }
 
 // ---------- App-Auswahl ----------
@@ -384,7 +663,10 @@ impl AppPicker {
         self.found
             .lock()
             .ok()
-            .and_then(|g| g.as_ref().and_then(|v| v.iter().find(|f| f.id == id).map(|f| f.label.clone())))
+            .and_then(|g| {
+                g.as_ref()
+                    .and_then(|v| v.iter().find(|f| f.id == id).map(|f| f.label.clone()))
+            })
             .unwrap_or_else(|| crate::apps::display_name(id))
     }
 
@@ -396,7 +678,11 @@ impl AppPicker {
                 ui.label(RichText::new("Keine.").color(MUTE));
             }
             for (i, id) in self.selected.iter().enumerate() {
-                let r = ui.add_enabled_ui(!readonly, |ui| super::widgets::chip(ui, &format!("{}  ×", self.label_of(id)), true)).inner;
+                let r = ui
+                    .add_enabled_ui(!readonly, |ui| {
+                        super::widgets::chip(ui, &format!("{}  ×", self.label_of(id)), true)
+                    })
+                    .inner;
                 if r.on_hover_text("Entfernen").clicked() {
                     remove = Some(i);
                 }
@@ -417,7 +703,12 @@ impl AppPicker {
             return;
         }
         self.start_scan(ui.ctx());
-        ui.add(TextEdit::singleline(&mut self.query).hint_text("Suchen …").desired_width(f32::INFINITY).margin(egui::Margin::symmetric(12, 8)));
+        ui.add(
+            TextEdit::singleline(&mut self.query)
+                .hint_text("Suchen …")
+                .desired_width(f32::INFINITY)
+                .margin(egui::Margin::symmetric(12, 8)),
+        );
         let found = self.found.lock().ok().and_then(|g| g.clone());
         match found {
             None => {
@@ -425,34 +716,52 @@ impl AppPicker {
                     ui.spinner();
                     ui.label(RichText::new("Suche Programme …").color(MUTE));
                 });
-                ui.ctx().request_repaint_after(std::time::Duration::from_millis(200));
+                ui.ctx()
+                    .request_repaint_after(std::time::Duration::from_millis(200));
             }
             Some(list) => {
                 let q = self.query.trim().to_lowercase();
-                let hits: Vec<_> = list.iter().filter(|f| q.is_empty() || f.label.to_lowercase().contains(&q) || f.id.contains(&q)).collect();
-                egui::ScrollArea::vertical().id_salt("app-picker").max_height(170.0).show(ui, |ui| {
-                    ui.horizontal_wrapped(|ui| {
-                        if hits.is_empty() {
-                            ui.label(RichText::new("Nichts gefunden. Unten selbst eintragen.").color(MUTE));
-                        }
-                        for f in hits {
-                            let on = self.selected.contains(&f.id);
-                            if super::widgets::chip(ui, &f.label, on).clicked() {
-                                if on {
-                                    self.selected.retain(|x| x != &f.id);
-                                } else {
-                                    self.selected.push(f.id.clone());
+                let hits: Vec<_> = list
+                    .iter()
+                    .filter(|f| {
+                        q.is_empty() || f.label.to_lowercase().contains(&q) || f.id.contains(&q)
+                    })
+                    .collect();
+                egui::ScrollArea::vertical()
+                    .id_salt("app-picker")
+                    .max_height(170.0)
+                    .show(ui, |ui| {
+                        ui.horizontal_wrapped(|ui| {
+                            if hits.is_empty() {
+                                ui.label(
+                                    RichText::new("Nichts gefunden. Unten selbst eintragen.")
+                                        .color(MUTE),
+                                );
+                            }
+                            for f in hits {
+                                let on = self.selected.contains(&f.id);
+                                if super::widgets::chip(ui, &f.label, on).clicked() {
+                                    if on {
+                                        self.selected.retain(|x| x != &f.id);
+                                    } else {
+                                        self.selected.push(f.id.clone());
+                                    }
                                 }
                             }
-                        }
+                        });
                     });
-                });
             }
         }
         ui.horizontal(|ui| {
-            let r = ui.add(TextEdit::singleline(&mut self.own).hint_text("Name selbst eintragen, z. B. Discord").desired_width(220.0));
+            let r = ui.add(
+                TextEdit::singleline(&mut self.own)
+                    .hint_text("Name selbst eintragen, z. B. Discord")
+                    .desired_width(220.0),
+            );
             let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-            if (ghost_button(ui, "Hinzufügen", !self.own.trim().is_empty()).clicked() || enter) && !self.own.trim().is_empty() {
+            if (ghost_button(ui, "Hinzufügen", !self.own.trim().is_empty()).clicked() || enter)
+                && !self.own.trim().is_empty()
+            {
                 match crate::apps::normalize_app(&self.own) {
                     Some(id) => {
                         if !self.selected.contains(&id) {
@@ -461,7 +770,12 @@ impl AppPicker {
                         self.own.clear();
                         self.msg.clear();
                     }
-                    None => self.msg = format!("\"{}\" kann nicht gesperrt werden (Systemprogramm oder ungültiger Name).", self.own.trim()),
+                    None => {
+                        self.msg = format!(
+                        "\"{}\" kann nicht gesperrt werden (Systemprogramm oder ungültiger Name).",
+                        self.own.trim()
+                    )
+                    }
                 }
             }
         });
@@ -491,14 +805,28 @@ pub fn mega_apps(ui: &mut Ui, m: &mut MegaApps) -> Option<bool> {
         .color(MUTE),
     );
     if m.readonly {
-        ui.label(RichText::new("Während des Fokus gesperrt. Das ist Absicht.").font(bold(14.0)).color(RED));
+        ui.label(
+            RichText::new("Während des Fokus gesperrt. Das ist Absicht.")
+                .font(bold(14.0))
+                .color(RED),
+        );
     }
     ui.add_space(4.0);
     m.picker.ui(ui, m.readonly, "Apps auswählen …");
     ui.add_space(10.0);
     let mut r = None;
     ui.horizontal(|ui| {
-        if ghost_button(ui, if m.readonly { "Schließen" } else { "Abbrechen" }, true).clicked() {
+        if ghost_button(
+            ui,
+            if m.readonly {
+                "Schließen"
+            } else {
+                "Abbrechen"
+            },
+            true,
+        )
+        .clicked()
+        {
             r = Some(false);
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -543,7 +871,11 @@ pub fn ask(ui: &mut Ui, title: &str, text: &str, yes: &str, no: &str) -> Option<
 
 pub fn message(ui: &mut Ui, title: &str, text: &str, error: bool) -> bool {
     ui.set_width(width(ui, 500.0));
-    ui.label(RichText::new(title).font(black(24.0)).color(if error { RED } else { INK }));
+    ui.label(
+        RichText::new(title)
+            .font(black(24.0))
+            .color(if error { RED } else { INK }),
+    );
     super::widgets::rule(ui, 3.0);
     ui.label(text);
     ui.add_space(8.0);
@@ -568,7 +900,12 @@ pub fn modal_frame() -> egui::Frame {
         .stroke(Stroke::new(1.0, LINE))
         .corner_radius(CornerRadius::same(22))
         .inner_margin(egui::Margin::symmetric(32, 28))
-        .shadow(egui::Shadow { offset: [0, 12], blur: 48, spread: 0, color: Color32::from_black_alpha(190) })
+        .shadow(egui::Shadow {
+            offset: [0, 12],
+            blur: 48,
+            spread: 0,
+            color: Color32::from_black_alpha(190),
+        })
 }
 
 // ---------- Statistik ----------
@@ -592,14 +929,22 @@ pub fn fmt_hm(min: f64) -> String {
 }
 
 fn tile(ui: &mut Ui, w: f32, value: &str, label: &str, alert: bool) {
-    egui::Frame::new().fill(FIELD).corner_radius(CornerRadius::same(R)).inner_margin(egui::Margin::symmetric(14, 10)).show(ui, |ui| {
-        ui.vertical(|ui| {
-            ui.set_width(w - 28.0);
-            ui.spacing_mut().item_spacing.y = 2.0;
-            ui.label(RichText::new(value).font(black(22.0)).color(if alert { RED } else { INK }));
-            ui.label(RichText::new(label).font(bold(12.0)).color(MUTE));
+    egui::Frame::new()
+        .fill(FIELD)
+        .corner_radius(CornerRadius::same(R))
+        .inner_margin(egui::Margin::symmetric(14, 10))
+        .show(ui, |ui| {
+            ui.vertical(|ui| {
+                ui.set_width(w - 28.0);
+                ui.spacing_mut().item_spacing.y = 2.0;
+                ui.label(RichText::new(value).font(black(22.0)).color(if alert {
+                    RED
+                } else {
+                    INK
+                }));
+                ui.label(RichText::new(label).font(bold(12.0)).color(MUTE));
+            });
         });
-    });
 }
 
 /// Wochenübersicht. true = schließen.
@@ -613,7 +958,11 @@ pub fn stats(ui: &mut Ui, o: &crate::stats::Overview) -> bool {
         ui.label("Noch keine Session. Drück Play und leg los, hier siehst du dann, wie viel du gelernt hast.");
     } else {
         ui.add_space(4.0);
-        ui.label(RichText::new(fmt_hm(o.week_min)).font(black(40.0)).color(INK));
+        ui.label(
+            RichText::new(fmt_hm(o.week_min))
+                .font(black(40.0))
+                .color(INK),
+        );
         let diff = o.week_min - o.prev_week_min;
         let cmp = if o.prev_week_min < 1.0 {
             "gelernt in den letzten 7 Tagen".to_string()
@@ -638,20 +987,50 @@ pub fn stats(ui: &mut Ui, o: &crate::stats::Overview) -> bool {
             let cx = rect.left() + slot * (i as f32 + 0.5);
             let base = rect.top() + 18.0 + chart_h;
             let h = (d.minutes / top) as f32 * chart_h;
-            let col = if d.today { INK } else { INK.gamma_multiply(0.45) };
+            let col = if d.today {
+                INK
+            } else {
+                INK.gamma_multiply(0.45)
+            };
             if d.minutes >= 0.5 {
-                let r = egui::Rect::from_min_max(egui::pos2(cx - bar_w / 2.0, base - h.max(6.0)), egui::pos2(cx + bar_w / 2.0, base));
+                let r = egui::Rect::from_min_max(
+                    egui::pos2(cx - bar_w / 2.0, base - h.max(6.0)),
+                    egui::pos2(cx + bar_w / 2.0, base),
+                );
                 p.rect_filled(r, CornerRadius::same(8), col);
-                let v = if d.minutes < 60.0 { format!("{:.0}", d.minutes) } else { format!("{:.0}:{:02.0}", (d.minutes / 60.0).floor(), d.minutes % 60.0) };
-                p.text(egui::pos2(cx, r.top() - 3.0), egui::Align2::CENTER_BOTTOM, v, bold(12.0), col);
+                let v = if d.minutes < 60.0 {
+                    format!("{:.0}", d.minutes)
+                } else {
+                    format!(
+                        "{:.0}:{:02.0}",
+                        (d.minutes / 60.0).floor(),
+                        d.minutes % 60.0
+                    )
+                };
+                p.text(
+                    egui::pos2(cx, r.top() - 3.0),
+                    egui::Align2::CENTER_BOTTOM,
+                    v,
+                    bold(12.0),
+                    col,
+                );
             } else {
                 p.rect_filled(
-                    egui::Rect::from_min_max(egui::pos2(cx - bar_w / 2.0, base - 3.0), egui::pos2(cx + bar_w / 2.0, base)),
+                    egui::Rect::from_min_max(
+                        egui::pos2(cx - bar_w / 2.0, base - 3.0),
+                        egui::pos2(cx + bar_w / 2.0, base),
+                    ),
                     CornerRadius::same(2),
                     LINE,
                 );
             }
-            p.text(egui::pos2(cx, base + 8.0), egui::Align2::CENTER_TOP, d.label, bold(13.0), if d.today { INK } else { MUTE });
+            p.text(
+                egui::pos2(cx, base + 8.0),
+                egui::Align2::CENTER_TOP,
+                d.label,
+                bold(13.0),
+                if d.today { INK } else { MUTE },
+            );
         }
         ui.add_space(10.0);
 
@@ -664,13 +1043,31 @@ pub fn stats(ui: &mut Ui, o: &crate::stats::Overview) -> bool {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 10.0;
             tile(ui, tw, &streak, "in Folge gelernt", false);
-            tile(ui, tw, &format!("{} von {}", o.done_week, o.sessions_week), "Sessions durchgezogen", false);
+            tile(
+                ui,
+                tw,
+                &format!("{} von {}", o.done_week, o.sessions_week),
+                "Sessions durchgezogen",
+                false,
+            );
         });
         ui.add_space(6.0);
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 10.0;
-            tile(ui, tw, &format!("{}×", o.phone_week), "am Handy erwischt", o.phone_week > 0);
-            tile(ui, tw, &o.emergencies_week.to_string(), "Notausstiege", o.emergencies_week > 0);
+            tile(
+                ui,
+                tw,
+                &format!("{}×", o.phone_week),
+                "am Handy erwischt",
+                o.phone_week > 0,
+            );
+            tile(
+                ui,
+                tw,
+                &o.emergencies_week.to_string(),
+                "Notausstiege",
+                o.emergencies_week > 0,
+            );
         });
         ui.add_space(10.0);
         if o.cut_min_week >= 1.0 {
@@ -702,7 +1099,8 @@ pub fn stats(ui: &mut Ui, o: &crate::stats::Overview) -> bool {
     let mut close = false;
     ui.horizontal(|ui| {
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            close = solid_button(ui, "Schließen", true).clicked() || ui.input(|i| i.key_pressed(Key::Enter));
+            close = solid_button(ui, "Schließen", true).clicked()
+                || ui.input(|i| i.key_pressed(Key::Enter));
         });
     });
     close
@@ -739,7 +1137,11 @@ pub fn camera(ui: &mut Ui, names: &[String], sel: &mut u32, on: &mut bool) -> Op
     } else if names.is_empty() {
         ui.label("Keine Kamera gefunden. Ist eine angeschlossen? Nach dem Anstecken dieses Fenster neu öffnen.");
     } else {
-        ui.label(RichText::new("Die Kamera muss dich und deine Hände sehen.").font(bold(13.0)).color(MUTE));
+        ui.label(
+            RichText::new("Die Kamera muss dich und deine Hände sehen.")
+                .font(bold(13.0))
+                .color(MUTE),
+        );
         ui.add_space(6.0);
         for (i, n) in names.iter().enumerate() {
             if super::widgets::chip(ui, n, *sel == i as u32).clicked() {
@@ -771,18 +1173,29 @@ pub enum SoundAction {
     Preview(crate::alarm::Sound),
     /// Eigene Audiodatei auswählen
     PickFile,
+    /// Ausschnitt des eigenen Tons ändern
+    EditClip,
     /// Fenster zu; true = übernehmen
     Close(bool),
 }
 
-pub fn sound(ui: &mut Ui, sel: &mut crate::alarm::Sound, secs: &mut u32, custom_name: &str) -> SoundAction {
+pub fn sound(
+    ui: &mut Ui,
+    sel: &mut crate::alarm::Sound,
+    secs: &mut u32,
+    custom_name: &str,
+) -> SoundAction {
     use crate::alarm::{Sound, DURATIONS};
     ui.set_width(width(ui, 460.0));
     ui.label(RichText::new("Fertig-Ton").font(black(24.0)));
     super::widgets::rule(ui, 3.0);
     let mut act = SoundAction::None;
     ui.label(RichText::new("Welcher Ton").font(bold(15.0)));
-    ui.label(RichText::new("Klicken zum Anhören.").font(bold(13.0)).color(MUTE));
+    ui.label(
+        RichText::new("Klicken zum Anhören.")
+            .font(bold(13.0))
+            .color(MUTE),
+    );
     ui.add_space(4.0);
     let has_custom = crate::alarm::has_custom();
     ui.horizontal_wrapped(|ui| {
@@ -791,7 +1204,11 @@ pub fn sound(ui: &mut Ui, sel: &mut crate::alarm::Sound, secs: &mut u32, custom_
                 continue; // erst nach dem Auswählen einer Datei
             }
             let r = super::widgets::chip(ui, s.name(), *sel == s);
-            let r = if s == Sound::Eigen && !custom_name.is_empty() { r.on_hover_text(custom_name) } else { r };
+            let r = if s == Sound::Eigen && !custom_name.is_empty() {
+                r.on_hover_text(custom_name)
+            } else {
+                r
+            };
             if r.clicked() {
                 *sel = s;
                 act = SoundAction::Preview(s);
@@ -800,17 +1217,34 @@ pub fn sound(ui: &mut Ui, sel: &mut crate::alarm::Sound, secs: &mut u32, custom_
     });
     ui.add_space(6.0);
     if cfg!(any(windows, target_os = "macos")) {
-        ui.horizontal(|ui| {
-            if ghost_button(ui, if has_custom { "Andere Datei …" } else { "Eigene Datei …" }, true).clicked() {
+        ui.horizontal_wrapped(|ui| {
+            if ghost_button(
+                ui,
+                if has_custom {
+                    "Andere Datei …"
+                } else {
+                    "Eigene Datei …"
+                },
+                true,
+            )
+            .clicked()
+            {
                 act = SoundAction::PickFile;
             }
-            let hint = if has_custom && !custom_name.is_empty() {
-                format!("Eigener Ton: {custom_name}")
-            } else {
-                "MP3, M4A, WAV, FLAC, OGG · bis 30 s".to_string()
-            };
-            ui.label(RichText::new(hint).font(bold(13.0)).color(MUTE));
+            if has_custom
+                && crate::alarm::source_path().is_some()
+                && ghost_button(ui, "Ausschnitt ändern …", true).clicked()
+            {
+                act = SoundAction::EditClip;
+            }
         });
+        // eigene Zeile: lange Dateinamen sollen umbrechen, nicht den Dialog breiter machen
+        let hint = if has_custom && !custom_name.is_empty() {
+            format!("Eigener Ton: {custom_name}")
+        } else {
+            "MP3, M4A, WAV, FLAC, OGG. Danach wählst du den Ausschnitt.".to_string()
+        };
+        ui.add(egui::Label::new(RichText::new(hint).font(bold(13.0)).color(MUTE)).wrap());
     }
     ui.add_space(12.0);
     ui.add_enabled_ui(*sel != Sound::Aus, |ui| {

@@ -30,8 +30,14 @@ pub fn signature(img: &Rgb, d: &Det) -> Signature {
     let (iw, ih) = (img.w as f32, img.h as f32);
     let (bw, bh) = ((d.x1 - d.x0).max(1.0), (d.y1 - d.y0).max(1.0));
     // etwas Rand dazu: Hand und Umgebung gehören zum Muster
-    let (x0, y0) = ((d.x0 - bw * 0.15).clamp(0.0, iw - 1.0), (d.y0 - bh * 0.15).clamp(0.0, ih - 1.0));
-    let (x1, y1) = ((d.x1 + bw * 0.15).clamp(x0 + 1.0, iw), (d.y1 + bh * 0.15).clamp(y0 + 1.0, ih));
+    let (x0, y0) = (
+        (d.x0 - bw * 0.15).clamp(0.0, iw - 1.0),
+        (d.y0 - bh * 0.15).clamp(0.0, ih - 1.0),
+    );
+    let (x1, y1) = (
+        (d.x1 + bw * 0.15).clamp(x0 + 1.0, iw),
+        (d.y1 + bh * 0.15).clamp(y0 + 1.0, ih),
+    );
     let mut look = Vec::with_capacity(SIDE * SIDE);
     for gy in 0..SIDE {
         for gx in 0..SIDE {
@@ -48,7 +54,9 @@ pub fn signature(img: &Rgb, d: &Det) -> Signature {
                 while xx < sx1 {
                     let (px, py) = ((xx as usize).min(img.w - 1), (yy as usize).min(img.h - 1));
                     let i = (py * img.w + px) * 3;
-                    sum += 0.299 * img.data[i] as f32 + 0.587 * img.data[i + 1] as f32 + 0.114 * img.data[i + 2] as f32;
+                    sum += 0.299 * img.data[i] as f32
+                        + 0.587 * img.data[i + 1] as f32
+                        + 0.114 * img.data[i + 2] as f32;
                     n += 1.0;
                     xx += step;
                 }
@@ -63,7 +71,13 @@ pub fn signature(img: &Rgb, d: &Det) -> Signature {
     if norm > 1e-3 {
         look.iter_mut().for_each(|v| *v /= norm);
     }
-    Signature { cx: (d.x0 + d.x1) / 2.0 / iw, cy: (d.y0 + d.y1) / 2.0 / ih, w: bw / iw, h: bh / ih, look }
+    Signature {
+        cx: (d.x0 + d.x1) / 2.0 / iw,
+        cy: (d.y0 + d.y1) / 2.0 / ih,
+        w: bw / iw,
+        h: bh / ih,
+        look,
+    }
 }
 
 pub fn similar(a: &Signature, b: &Signature) -> bool {
@@ -89,7 +103,10 @@ impl Memory {
     }
 
     pub fn load_from(path: PathBuf) -> Memory {
-        let mut m: Memory = std::fs::read(&path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        let mut m: Memory = std::fs::read(&path)
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default();
         m.items.retain(|s| s.look.len() == SIDE * SIDE);
         m.path = Some(path);
         m
@@ -153,18 +170,39 @@ mod tests {
     #[test]
     fn same_pattern_is_known_other_pattern_or_place_is_not() {
         // weiche Strukturen wie echte Bilder (Hand, Stift, Papier)
-        let stripes = img(|x, y| (128.0 + 90.0 * ((x as f32 / 14.0).sin() * (y as f32 / 23.0).cos())) as u8);
-        let rings = img(|x, y| (128.0 + 90.0 * ((y as f32 / 9.0).sin() + (x as f32 / 31.0).cos()) / 2.0) as u8);
-        let d = Det { x0: 100.0, y0: 80.0, x1: 160.0, y1: 180.0, score: 0.5 };
+        let stripes =
+            img(|x, y| (128.0 + 90.0 * ((x as f32 / 14.0).sin() * (y as f32 / 23.0).cos())) as u8);
+        let rings = img(|x, y| {
+            (128.0 + 90.0 * ((y as f32 / 9.0).sin() + (x as f32 / 31.0).cos()) / 2.0) as u8
+        });
+        let d = Det {
+            x0: 100.0,
+            y0: 80.0,
+            x1: 160.0,
+            y1: 180.0,
+            score: 0.5,
+        };
         let a = signature(&stripes, &d);
         assert!((a.look.iter().map(|v| v * v).sum::<f32>() - 1.0).abs() < 1e-3);
         // gleiches Muster, leicht verschoben: erkannt
-        let d2 = Det { x0: 102.0, y0: 82.0, x1: 163.0, y1: 183.0, score: 0.6 };
+        let d2 = Det {
+            x0: 102.0,
+            y0: 82.0,
+            x1: 163.0,
+            y1: 183.0,
+            score: 0.6,
+        };
         assert!(similar(&a, &signature(&stripes, &d2)));
         // anderes Aussehen: nicht erkannt
         assert!(!similar(&a, &signature(&rings, &d)));
         // gleiches Aussehen, ganz anderer Ort: nicht erkannt
-        let far = Det { x0: 250.0, y0: 20.0, x1: 310.0, y1: 120.0, score: 0.5 };
+        let far = Det {
+            x0: 250.0,
+            y0: 20.0,
+            x1: 310.0,
+            y1: 120.0,
+            score: 0.5,
+        };
         assert!(!similar(&a, &signature(&stripes, &far)));
     }
 
@@ -178,7 +216,16 @@ mod tests {
         let base = img(|x, y| ((x * 7 + y * 3) % 255) as u8);
         let sigs: Vec<Signature> = (0..MAX_ITEMS + 5)
             .map(|i| {
-                let mut s = signature(&base, &Det { x0: 10.0, y0: 10.0, x1: 60.0, y1: 90.0, score: 0.5 });
+                let mut s = signature(
+                    &base,
+                    &Det {
+                        x0: 10.0,
+                        y0: 10.0,
+                        x1: 60.0,
+                        y1: 90.0,
+                        score: 0.5,
+                    },
+                );
                 s.cx = i as f32; // jedes an anderem Ort: alle neu
                 s
             })

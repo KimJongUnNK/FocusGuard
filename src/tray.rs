@@ -122,21 +122,24 @@ impl Drop for Tray {
 #[cfg(windows)]
 mod win {
     use super::*;
+    use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
     use windows::core::{w, HSTRING, PCWSTR};
     use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows::Win32::UI::Shell::{
-        Shell_NotifyIconW, NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_INFO, NIM_ADD, NIM_DELETE, NIM_MODIFY, NOTIFYICONDATAW,
+        Shell_NotifyIconW, NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_INFO, NIM_ADD,
+        NIM_DELETE, NIM_MODIFY, NOTIFYICONDATAW,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
-        AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow, DispatchMessageW, GetCursorPos,
-        GetMessageW, GetSystemMetrics, PostQuitMessage, TranslateMessage, MSG,
-        LoadIconW, LoadImageW, PostMessageW, RegisterClassW, RegisterWindowMessageW, SetForegroundWindow, TrackPopupMenu, HICON,
-        IDI_APPLICATION, IMAGE_ICON, LR_DEFAULTCOLOR, MF_GRAYED, MF_SEPARATOR, MF_STRING, SM_CXSMICON, SM_CYSMICON, TPM_BOTTOMALIGN,
-        KillTimer, SetTimer, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON, WINDOW_EX_STYLE, WM_APP, WM_CONTEXTMENU, WM_LBUTTONUP, WM_NULL,
-        WM_RBUTTONUP, WM_TIMER, WNDCLASSW, WS_OVERLAPPED,
+        AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow,
+        DispatchMessageW, GetCursorPos, GetMessageW, GetSystemMetrics, KillTimer, LoadIconW,
+        LoadImageW, PostMessageW, PostQuitMessage, RegisterClassW, RegisterWindowMessageW,
+        SetForegroundWindow, SetTimer, TrackPopupMenu, TranslateMessage, HICON, IDI_APPLICATION,
+        IMAGE_ICON, LR_DEFAULTCOLOR, MF_GRAYED, MF_SEPARATOR, MF_STRING, MSG, SM_CXSMICON,
+        SM_CYSMICON, TPM_BOTTOMALIGN, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON,
+        WINDOW_EX_STYLE, WM_APP, WM_CONTEXTMENU, WM_LBUTTONUP, WM_NULL, WM_RBUTTONUP, WM_TIMER,
+        WNDCLASSW, WS_OVERLAPPED,
     };
-    use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 
     const CALLBACK: u32 = WM_APP + 1;
     const ID: u32 = 1;
@@ -174,7 +177,14 @@ mod win {
             // Icon 1 = App-Icon aus der exe (build.rs / winresource). PCWSTR(1) ist MAKEINTRESOURCE(1), kein Zeiger.
             #[allow(clippy::manual_dangling_ptr)]
             if let Some(i) = inst {
-                if let Ok(h) = LoadImageW(Some(i.into()), PCWSTR(1 as *const u16), IMAGE_ICON, cx, cy, LR_DEFAULTCOLOR) {
+                if let Ok(h) = LoadImageW(
+                    Some(i.into()),
+                    PCWSTR(1 as *const u16),
+                    IMAGE_ICON,
+                    cx,
+                    cy,
+                    LR_DEFAULTCOLOR,
+                ) {
                     return HICON(h.0);
                 }
             }
@@ -200,7 +210,13 @@ mod win {
 
     /// Symbol anlegen. Klappt das nicht (Taskleiste noch nicht da), alle 2 s nochmal.
     fn add(hwnd: HWND) -> bool {
-        let tip = with(|s| if s.tip.is_empty() { "Focus Guard".to_string() } else { s.tip.clone() });
+        let tip = with(|s| {
+            if s.tip.is_empty() {
+                "Focus Guard".to_string()
+            } else {
+                s.tip.clone()
+            }
+        });
         unsafe {
             let nid = data(hwnd, &tip);
             // Falls noch ein altes Symbol mit derselben ID hängt: erst weg, dann neu
@@ -226,7 +242,8 @@ mod win {
 
     /// Eigener Thread mit eigener Nachrichtenschleife für das Symbol. Das Rechtsklick-Menü ist modal:
     /// im Oberflächen-Thread hätte es die App angehalten, solange es offen ist (Timer stand still).
-    static THREAD: std::sync::Mutex<Option<std::thread::JoinHandle<()>>> = std::sync::Mutex::new(None);
+    static THREAD: std::sync::Mutex<Option<std::thread::JoinHandle<()>>> =
+        std::sync::Mutex::new(None);
     const QUIT: u32 = WM_APP + 2;
 
     pub fn create() -> Option<HWND> {
@@ -246,7 +263,10 @@ mod win {
                 }
             })
             .ok()?;
-        let hwnd = rx.recv_timeout(std::time::Duration::from_secs(5)).ok().flatten()?;
+        let hwnd = rx
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .ok()
+            .flatten()?;
         *THREAD.lock().unwrap_or_else(|p| p.into_inner()) = Some(h);
         Some(HWND(hwnd as *mut _))
     }
@@ -255,7 +275,12 @@ mod win {
         unsafe {
             let inst = GetModuleHandleW(None).ok()?;
             let class = w!("FocusGuardTray");
-            let wc = WNDCLASSW { lpfnWndProc: Some(proc), hInstance: inst.into(), lpszClassName: class, ..Default::default() };
+            let wc = WNDCLASSW {
+                lpfnWndProc: Some(proc),
+                hInstance: inst.into(),
+                lpszClassName: class,
+                ..Default::default()
+            };
             RegisterClassW(&wc);
             // Unsichtbares normales Fenster (kein Nur-Nachrichten-Fenster): bekommt "TaskbarCreated",
             // wenn der Explorer neu startet, und kann das Symbol dann wieder anlegen.
@@ -300,7 +325,11 @@ mod win {
         let mut nid = data(hwnd, &tip);
         nid.uFlags |= NIF_INFO;
         nid.dwInfoFlags = NIIF_INFO;
-        for (d, c) in nid.szInfoTitle.iter_mut().zip(title.encode_utf16().take(63)) {
+        for (d, c) in nid
+            .szInfoTitle
+            .iter_mut()
+            .zip(title.encode_utf16().take(63))
+        {
             *d = c;
         }
         for (d, c) in nid.szInfo.iter_mut().zip(text.encode_utf16().take(255)) {
@@ -326,7 +355,12 @@ mod win {
 
     fn remove(hwnd: HWND) {
         unsafe {
-            let nid = NOTIFYICONDATAW { cbSize: std::mem::size_of::<NOTIFYICONDATAW>() as u32, hWnd: hwnd, uID: ID, ..Default::default() };
+            let nid = NOTIFYICONDATAW {
+                cbSize: std::mem::size_of::<NOTIFYICONDATAW>() as u32,
+                hWnd: hwnd,
+                uID: ID,
+                ..Default::default()
+            };
             let _ = KillTimer(Some(hwnd), RETRY);
             let _ = Shell_NotifyIconW(NIM_DELETE, &nid);
             ADDED.store(false, Ordering::SeqCst);
@@ -345,7 +379,11 @@ mod win {
                 let _ = match it {
                     Item::Header(t) => AppendMenuW(m, MF_STRING | MF_GRAYED, 0, &esc(t)),
                     Item::Action(id, t, en) => {
-                        let flags = if *en { MF_STRING } else { MF_STRING | MF_GRAYED };
+                        let flags = if *en {
+                            MF_STRING
+                        } else {
+                            MF_STRING | MF_GRAYED
+                        };
                         AppendMenuW(m, flags, *id as usize, &esc(t))
                     }
                     Item::Sep => AppendMenuW(m, MF_SEPARATOR, 0, PCWSTR::null()),
@@ -355,7 +393,15 @@ mod win {
             let _ = GetCursorPos(&mut pt);
             // Ohne Vordergrund schließt das Menü nicht beim Klick daneben (bekanntes Windows-Verhalten)
             let _ = SetForegroundWindow(hwnd);
-            let cmd = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_BOTTOMALIGN | TPM_NONOTIFY, pt.x, pt.y, None, hwnd, None);
+            let cmd = TrackPopupMenu(
+                m,
+                TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_BOTTOMALIGN | TPM_NONOTIFY,
+                pt.x,
+                pt.y,
+                None,
+                hwnd,
+                None,
+            );
             let _ = PostMessageW(Some(hwnd), WM_NULL, WPARAM(0), LPARAM(0));
             let _ = DestroyMenu(m);
             if cmd.0 > 0 {
@@ -403,15 +449,20 @@ mod mac {
         icon: TrayIcon,
         shown: RefCell<(String, Vec<Item>)>,
         // Beobachter "App aktiviert" (muss leben, solange das Symbol lebt)
-        _activated: objc2::rc::Retained<objc2::runtime::ProtocolObject<dyn objc2::runtime::NSObjectProtocol>>,
+        _activated: objc2::rc::Retained<
+            objc2::runtime::ProtocolObject<dyn objc2::runtime::NSObjectProtocol>,
+        >,
     }
 
     /// Versteckt gestartet (Anmeldung) und dann im Dock angeklickt oder nochmal geöffnet: macOS holt nur die
     /// laufende App nach vorne. Das als Event melden, damit das Fenster aufgeht.
-    fn observe_activation() -> objc2::rc::Retained<objc2::runtime::ProtocolObject<dyn objc2::runtime::NSObjectProtocol>> {
+    fn observe_activation(
+    ) -> objc2::rc::Retained<objc2::runtime::ProtocolObject<dyn objc2::runtime::NSObjectProtocol>>
+    {
         use objc2_app_kit::NSApplicationDidBecomeActiveNotification;
         use objc2_foundation::{NSNotification, NSNotificationCenter, NSOperationQueue};
-        let block = block2::RcBlock::new(|_n: std::ptr::NonNull<NSNotification>| push(Event::Activated));
+        let block =
+            block2::RcBlock::new(|_n: std::ptr::NonNull<NSNotification>| push(Event::Activated));
         unsafe {
             NSNotificationCenter::defaultCenter().addObserverForName_object_queue_usingBlock(
                 Some(NSApplicationDidBecomeActiveNotification),
@@ -445,8 +496,15 @@ mod mac {
 
     pub fn notify(title: &str, text: &str) {
         let esc = |s: &str| s.replace('\\', "\\\\").replace('"', "\\\"");
-        let script = format!("display notification \"{}\" with title \"{}\"", esc(text), esc(title));
-        let _ = std::process::Command::new("/usr/bin/osascript").arg("-e").arg(script).spawn();
+        let script = format!(
+            "display notification \"{}\" with title \"{}\"",
+            esc(text),
+            esc(title)
+        );
+        let _ = std::process::Command::new("/usr/bin/osascript")
+            .arg("-e")
+            .arg(script)
+            .spawn();
     }
 
     impl MacTray {
@@ -463,7 +521,11 @@ mod mac {
                 .with_tooltip("Focus Guard")
                 .build()
                 .ok()?;
-            Some(MacTray { icon, shown: RefCell::new((String::new(), Vec::new())), _activated: observe_activation() })
+            Some(MacTray {
+                icon,
+                shown: RefCell::new((String::new(), Vec::new())),
+                _activated: observe_activation(),
+            })
         }
 
         /// Menü nur neu bauen, wenn sich etwas geändert hat (sonst flackert ein offenes Menü).
@@ -473,8 +535,15 @@ mod mac {
                 let menu = Menu::new();
                 for it in items {
                     let _ = match it {
-                        Item::Header(t) => menu.append(&MenuItem::with_id("0", t.replace('&', "&&"), false, None)),
-                        Item::Action(id, t, en) => menu.append(&MenuItem::with_id(id.to_string(), t.replace('&', "&&"), *en, None)),
+                        Item::Header(t) => {
+                            menu.append(&MenuItem::with_id("0", t.replace('&', "&&"), false, None))
+                        }
+                        Item::Action(id, t, en) => menu.append(&MenuItem::with_id(
+                            id.to_string(),
+                            t.replace('&', "&&"),
+                            *en,
+                            None,
+                        )),
                         Item::Sep => menu.append(&PredefinedMenuItem::separator()),
                     };
                 }
@@ -485,7 +554,10 @@ mod mac {
                 let _ = self.icon.set_tooltip(Some(tip));
                 // Restzeit direkt neben dem Symbol: "Fokus läuft · noch 23:12" -> "23:12"
                 // Kein Fokus: leerer Titel. `None` würde die alte Zeit stehen lassen (tray-icon setzt dann gar nichts).
-                let title = tip.rsplit_once("noch ").map(|(_, t)| t.to_string()).unwrap_or_default();
+                let title = tip
+                    .rsplit_once("noch ")
+                    .map(|(_, t)| t.to_string())
+                    .unwrap_or_default();
                 self.icon.set_title(Some(title));
                 shown.0 = tip.to_string();
             }
@@ -503,13 +575,18 @@ mod tests {
         // nur die Warteschlange, die beide Systeme teilen.
         let woke = Arc::new(std::sync::atomic::AtomicU32::new(0));
         let w2 = woke.clone();
-        with(|s| s.wake = Some(Arc::new(move || {
-            w2.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        })));
+        with(|s| {
+            s.wake = Some(Arc::new(move || {
+                w2.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            }))
+        });
         push(Event::Cmd(7));
         push(Event::Show);
         assert_eq!(woke.load(std::sync::atomic::Ordering::SeqCst), 2);
-        assert_eq!(with(|s| std::mem::take(&mut s.events)), vec![Event::Cmd(7), Event::Show]);
+        assert_eq!(
+            with(|s| std::mem::take(&mut s.events)),
+            vec![Event::Cmd(7), Event::Show]
+        );
     }
 
     /// Regression: jedes Tooltip-Update hat ein Icon geladen und nie freigegeben (nach Stunden: kein
@@ -517,8 +594,13 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn tooltip_updates_do_not_leak_windows_objects() {
-        use windows::Win32::System::Threading::{GetCurrentProcess, GetGuiResources, GR_GDIOBJECTS, GR_USEROBJECTS};
-        let count = || unsafe { GetGuiResources(GetCurrentProcess(), GR_USEROBJECTS) + GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS) };
+        use windows::Win32::System::Threading::{
+            GetCurrentProcess, GetGuiResources, GR_GDIOBJECTS, GR_USEROBJECTS,
+        };
+        let count = || unsafe {
+            GetGuiResources(GetCurrentProcess(), GR_USEROBJECTS)
+                + GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS)
+        };
         let hwnd = win::create().expect("Tray-Fenster");
         let _ = win::added();
         for i in 0..20 {
@@ -532,6 +614,9 @@ mod tests {
         }
         let after = count();
         win::destroy(hwnd);
-        assert!(after <= before + 5, "Windows-Objekte gewachsen: {before} -> {after}");
+        assert!(
+            after <= before + 5,
+            "Windows-Objekte gewachsen: {before} -> {after}"
+        );
     }
 }

@@ -40,7 +40,11 @@ pub const MAX_PAUSE_SECS: f64 = 15.0 * 60.0;
 impl State {
     /// Ende inkl. laufender Pause (die zählt höchstens MAX_PAUSE_SECS).
     pub fn effective_end(&self, now: f64) -> f64 {
-        self.end + self.paused_at.map(|p| (now - p).clamp(0.0, MAX_PAUSE_SECS)).unwrap_or(0.0)
+        self.end
+            + self
+                .paused_at
+                .map(|p| (now - p).clamp(0.0, MAX_PAUSE_SECS))
+                .unwrap_or(0.0)
     }
 }
 
@@ -65,7 +69,10 @@ pub enum Recovered {
 pub type Clock = Box<dyn Fn() -> f64 + Send>;
 
 pub fn now() -> f64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0)
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs_f64())
+        .unwrap_or(0.0)
 }
 
 pub struct FocusSession {
@@ -77,7 +84,12 @@ pub struct FocusSession {
 }
 
 impl FocusSession {
-    pub fn new(blocker: HostsBlocker, stats: Stats, path: Option<PathBuf>, clock: Option<Clock>) -> Self {
+    pub fn new(
+        blocker: HostsBlocker,
+        stats: Stats,
+        path: Option<PathBuf>,
+        clock: Option<Clock>,
+    ) -> Self {
         FocusSession {
             blocker,
             stats,
@@ -105,16 +117,24 @@ impl FocusSession {
 
     pub fn remaining(&self) -> f64 {
         let now = self.now();
-        self.state.as_ref().map(|s| (s.effective_end(now) - now).max(0.0)).unwrap_or(0.0)
+        self.state
+            .as_ref()
+            .map(|s| (s.effective_end(now) - now).max(0.0))
+            .unwrap_or(0.0)
     }
 
     pub fn total(&self) -> f64 {
-        self.state.as_ref().map(|s| f64::from(s.planned_min) * 60.0).unwrap_or(0.0)
+        self.state
+            .as_ref()
+            .map(|s| f64::from(s.planned_min) * 60.0)
+            .unwrap_or(0.0)
     }
 
     pub fn expired(&self) -> bool {
         let now = self.now();
-        self.state.as_ref().is_some_and(|s| now >= s.effective_end(now))
+        self.state
+            .as_ref()
+            .is_some_and(|s| now >= s.effective_end(now))
     }
 
     /// Fokus-Art der laufenden Session.
@@ -181,7 +201,12 @@ impl FocusSession {
     }
 
     /// Fokus einer bestimmten Art starten (Lernen / Schneiden).
-    pub fn start_as(&mut self, minutes: u32, domains: &[String], profile: crate::config::Profile) -> Result<(), BlockerError> {
+    pub fn start_as(
+        &mut self,
+        minutes: u32,
+        domains: &[String],
+        profile: crate::config::Profile,
+    ) -> Result<(), BlockerError> {
         if self.active() {
             return Err(BlockerError("Es läuft bereits eine Session.".into()));
         }
@@ -207,7 +232,9 @@ impl FocusSession {
 
     /// Beim App-Start aufrufen.
     pub fn recover(&mut self) -> Result<Recovered, BlockerError> {
-        let state: Option<State> = std::fs::read(&self.path).ok().and_then(|b| serde_json::from_slice(&b).ok());
+        let state: Option<State> = std::fs::read(&self.path)
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok());
         let Some(state) = state else {
             // Kein gültiger Zustand: ein Block in der Hosts-Datei ist dann verwaist
             if self.blocker.is_blocked() {
@@ -223,7 +250,11 @@ impl FocusSession {
             return Ok(Recovered::Expired);
         }
         if !self.blocker.is_blocked() {
-            let domains = self.state.as_ref().map(|s| s.domains.clone()).unwrap_or_default();
+            let domains = self
+                .state
+                .as_ref()
+                .map(|s| s.domains.clone())
+                .unwrap_or_default();
             self.blocker.block(&domains)?;
         }
         Ok(Recovered::Resumed)
@@ -253,7 +284,12 @@ impl FocusSession {
     }
 
     /// reason: "timer" | "emergency". Erst entsperren; schlägt das fehl, bleibt die Session bestehen.
-    pub fn finish(&mut self, reason: &str, note: &str, at: Option<f64>) -> Result<Summary, BlockerError> {
+    pub fn finish(
+        &mut self,
+        reason: &str,
+        note: &str,
+        at: Option<f64>,
+    ) -> Result<Summary, BlockerError> {
         let Some(st) = self.state.clone() else {
             return Err(BlockerError("Keine aktive Session.".into()));
         };
@@ -261,14 +297,25 @@ impl FocusSession {
         let t = at.unwrap_or_else(|| self.now());
         let eff_end = st.effective_end(t);
         let end = if reason == "timer" { t.min(eff_end) } else { t };
-        let paused = st.paused_total + st.paused_at.map(|p| (end - p).clamp(0.0, MAX_PAUSE_SECS)).unwrap_or(0.0);
-        self.stats.add_session(st.start, end, st.planned_min, reason, note, paused);
+        let paused = st.paused_total
+            + st.paused_at
+                .map(|p| (end - p).clamp(0.0, MAX_PAUSE_SECS))
+                .unwrap_or(0.0);
+        self.stats
+            .add_session(st.start, end, st.planned_min, reason, note, paused);
         if let Some(r) = self.stats.data.sessions.last_mut() {
             r.profile = st.profile;
         }
         self.state = None;
         let _ = std::fs::remove_file(&self.path);
-        Ok(Summary { start: st.start, end, planned_min: st.planned_min, phone_events: st.phone_events, ended_by: reason.into(), paused })
+        Ok(Summary {
+            start: st.start,
+            end,
+            planned_min: st.planned_min,
+            phone_events: st.phone_events,
+            ended_by: reason.into(),
+            paused,
+        })
     }
 }
 
@@ -293,7 +340,10 @@ pub mod tests {
         pub fn new() -> Self {
             let dir = TempDir::new();
             std::fs::write(dir.path().join("hosts"), b"127.0.0.1 localhost\r\n").unwrap();
-            Env { dir, t: Arc::new(Mutex::new(2_000_000.0)) }
+            Env {
+                dir,
+                t: Arc::new(Mutex::new(2_000_000.0)),
+            }
         }
         pub fn session(&self) -> FocusSession {
             let t = self.t.clone();
@@ -352,7 +402,11 @@ pub mod tests {
         let mut s2 = e.session();
         assert_eq!(s2.recover().unwrap(), Recovered::Resumed);
         assert!(s2.paused());
-        assert_eq!(s2.remaining(), 360.0, "Pause zählt nur bis zum Maximum, danach läuft die Zeit");
+        assert_eq!(
+            s2.remaining(),
+            360.0,
+            "Pause zählt nur bis zum Maximum, danach läuft die Zeit"
+        );
         assert_eq!(s2.pause_left(), Some(0.0));
         let sum = s2.finish("emergency", "", None).unwrap();
         assert_eq!(sum.paused, 300.0 + MAX_PAUSE_SECS);

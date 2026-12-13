@@ -20,7 +20,10 @@ pub fn data_dir() -> PathBuf {
             .join("Library/Application Support")
             .join(APP_DIR)
     } else {
-        std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(".")).join(".focusguard")
+        std::env::var_os("HOME")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("."))
+            .join(".focusguard")
     };
     let _ = std::fs::create_dir_all(&p);
     p

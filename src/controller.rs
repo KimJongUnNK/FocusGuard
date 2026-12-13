@@ -178,13 +178,19 @@ impl Controller {
                 self.cam_used = self.cam_live;
                 self.start_services();
                 self.apply_clock();
-                self.info("Fokus läuft weiter", "Die letzte Session war noch nicht vorbei.");
+                self.info(
+                    "Fokus läuft weiter",
+                    "Die letzte Session war noch nicht vorbei.",
+                );
                 Recovered::Resumed
             }
             Ok(Recovered::Expired) => {
                 crate::clock::restore();
                 crate::browser_lock::unlock();
-                self.info("Fokus vorbei", "Die Session ist abgelaufen. Die Seiten sind wieder frei.");
+                self.info(
+                    "Fokus vorbei",
+                    "Die Session ist abgelaufen. Die Seiten sind wieder frei.",
+                );
                 Recovered::Expired
             }
             Ok(r) => {
@@ -199,7 +205,11 @@ impl Controller {
     fn apply_browser_lock(&mut self, mega: bool) {
         let want = mega
             && !self.settings.mega_brave_url.trim().is_empty()
-            && self.settings.mega_list(self.settings.profile).iter().any(|a| a == "brave");
+            && self
+                .settings
+                .mega_list(self.settings.profile)
+                .iter()
+                .any(|a| a == "brave");
         if want == self.browser_locked {
             return;
         }
@@ -265,7 +275,10 @@ impl Controller {
             return false;
         }
         if self.settings.sites().is_empty() {
-            self.error("Keine Seiten", "Die Liste der gesperrten Seiten ist leer. Trag mindestens eine ein.");
+            self.error(
+                "Keine Seiten",
+                "Die Liste der gesperrten Seiten ist leer. Trag mindestens eine ein.",
+            );
             return false;
         }
         if !self.settings.camera_on {
@@ -273,7 +286,11 @@ impl Controller {
             self.begin(minutes.clamp(1, crate::timefmt::MAX_MINUTES), None);
             return self.active();
         }
-        let (opener, idx, wake) = (self.opener.clone(), self.settings.camera_index, self.wake.clone());
+        let (opener, idx, wake) = (
+            self.opener.clone(),
+            self.settings.camera_index,
+            self.wake.clone(),
+        );
         let h = std::thread::spawn(move || {
             let r = probe(&opener, idx);
             wake();
@@ -307,7 +324,12 @@ impl Controller {
         self.apply_clock();
         if let Some(why) = cam_err {
             // Fokus läuft trotzdem, nur ohne Handy-Erkennung
-            self.info("Fokus ohne Kamera", format!("{why} Seiten und Apps sind trotzdem gesperrt, nur die Handy-Erkennung fehlt."));
+            self.info(
+                "Fokus ohne Kamera",
+                format!(
+                    "{why} Seiten und Apps sind trotzdem gesperrt, nur die Handy-Erkennung fehlt."
+                ),
+            );
         }
     }
 
@@ -325,7 +347,10 @@ impl Controller {
                 self.start_worker();
             }
         } else if !on && self.cam_live {
-            self.info("Kamera bleibt an", "Ausgeschaltet ab dem nächsten Fokus. Diesen ziehst du mit Kamera durch.");
+            self.info(
+                "Kamera bleibt an",
+                "Ausgeschaltet ab dem nächsten Fokus. Diesen ziehst du mit Kamera durch.",
+            );
         }
     }
 
@@ -361,7 +386,11 @@ impl Controller {
         // Ende in Wanduhr-Zeit umrechnen (die Session kann eine eigene Uhr haben)
         let rem = self.session.remaining();
         if let Ok(mut c) = self.countdown.lock() {
-            *c = if self.session.paused() { (0.0, Some(rem)) } else { (now() + rem, None) };
+            *c = if self.session.paused() {
+                (0.0, Some(rem))
+            } else {
+                (now() + rem, None)
+            };
         }
     }
 
@@ -398,7 +427,11 @@ impl Controller {
         self.apps = None;
         while self.app_rx.try_recv().is_ok() {}
         let mode = if self.session.mega() {
-            let watch = if self.settings.mega_brave_url.trim().is_empty() { vec![] } else { vec!["brave".to_string()] };
+            let watch = if self.settings.mega_brave_url.trim().is_empty() {
+                vec![]
+            } else {
+                vec!["brave".to_string()]
+            };
             crate::apps::Mode::AllowOnly {
                 allow: self.settings.mega_list(self.settings.profile).clone(),
                 clean_start: std::mem::take(&mut self.mega_clean),
@@ -437,12 +470,19 @@ impl Controller {
         let sched = self.sched.clone();
         let state = move |host: &str| {
             use crate::blockpage::PageState;
-            let Ok(sh) = sched.lock() else { return PageState::default() };
+            let Ok(sh) = sched.lock() else {
+                return PageState::default();
+            };
             if sh.focus {
                 let remaining = cd.lock().map(|c| c.1.unwrap_or(c.0 - now())).unwrap_or(0.0);
-                return PageState { remaining, ..Default::default() };
+                return PageState {
+                    remaining,
+                    ..Default::default()
+                };
             }
-            let Some(until) = sh.until else { return PageState::default() };
+            let Some(until) = sh.until else {
+                return PageState::default();
+            };
             let t = now();
             let base = crate::schedule::base_for(host, &sh.list);
             PageState {
@@ -457,11 +497,15 @@ impl Controller {
         let (tx, wake) = (self.unlock_tx.clone(), self.wake.clone());
         let unlock = move |host: &str, reason: &str| -> Result<String, String> {
             let reason = crate::schedule::check_reason(reason)?;
-            let mut sh = sched.lock().map_err(|_| "Focus Guard hakt gerade.".to_string())?;
+            let mut sh = sched
+                .lock()
+                .map_err(|_| "Focus Guard hakt gerade.".to_string())?;
             if sh.focus || sh.until.is_none() {
                 return Err("Während eines Fokus gibt es keine Freigabe.".into());
             }
-            let base = crate::schedule::base_for(host, &sh.list).cloned().ok_or("Diese Seite ist gar nicht gesperrt.")?;
+            let base = crate::schedule::base_for(host, &sh.list)
+                .cloned()
+                .ok_or("Diese Seite ist gar nicht gesperrt.")?;
             let t = now();
             let mins = sh.minutes;
             if sh.unlocks.until(&base, t).is_some() {
@@ -471,9 +515,17 @@ impl Controller {
             drop(sh);
             let _ = tx.send((base.clone(), reason));
             wake();
-            Ok(format!("{base} ist jetzt {mins} Min. frei. Danach braucht es einen neuen Grund."))
+            Ok(format!(
+                "{base} ist jetzt {mins} Min. frei. Danach braucht es einen neuen Grund."
+            ))
         };
-        let srv = BlockPageServer::start_gate(Arc::new(state), Some(Arc::new(unlock)), tls, self.ports.0, self.ports.1);
+        let srv = BlockPageServer::start_gate(
+            Arc::new(state),
+            Some(Arc::new(unlock)),
+            tls,
+            self.ports.0,
+            self.ports.1,
+        );
         if let Some(p) = srv.problems.first().cloned() {
             self.info("Sperrseite eingeschränkt", p);
         }
@@ -487,7 +539,12 @@ impl Controller {
         self.cam_used = true;
         // alte Meldungen einer früheren Session verwerfen
         while self.rx.try_recv().is_ok() {}
-        self.worker = Some(CameraWorker::start(&self.settings, self.opener.clone(), self.tx.clone(), self.wake.clone()));
+        self.worker = Some(CameraWorker::start(
+            &self.settings,
+            self.opener.clone(),
+            self.tx.clone(),
+            self.wake.clone(),
+        ));
     }
 
     // ---------- Takt ----------
@@ -496,7 +553,9 @@ impl Controller {
     pub fn poll(&mut self) {
         if self.probe.as_ref().is_some_and(|(_, h)| h.is_finished()) {
             let (m, h) = self.probe.take().unwrap();
-            let r = h.join().unwrap_or_else(|_| Err("Kamera-Check abgestürzt.".into()));
+            let r = h
+                .join()
+                .unwrap_or_else(|_| Err("Kamera-Check abgestürzt.".into()));
             self.begin(m, Some(r));
         }
         if self.https_job.as_ref().is_some_and(|h| h.is_finished()) {
@@ -533,7 +592,13 @@ impl Controller {
         }
         if self.active() && self.session.pause_left().is_some_and(|l| l <= 0.0) {
             self.resume();
-            self.info("Pause vorbei", format!("{} Min. sind um, der Timer läuft weiter.", (crate::session::MAX_PAUSE_SECS / 60.0) as u32));
+            self.info(
+                "Pause vorbei",
+                format!(
+                    "{} Min. sind um, der Timer läuft weiter.",
+                    (crate::session::MAX_PAUSE_SECS / 60.0) as u32
+                ),
+            );
             // kurzer Hinweis im gewählten Ton, einmal
             self.alarm.play_sound(self.settings.finish_sound, 0);
         }
@@ -541,12 +606,18 @@ impl Controller {
         let mega = self.mega();
         self.awake.set(mega); // im Mega-Fokus kein Ruhezustand
         self.apply_browser_lock(mega);
-        if self.active() && self.settings.hide_clock && self.clock_check.elapsed() >= Duration::from_secs(5) {
+        if self.active()
+            && self.settings.hide_clock
+            && self.clock_check.elapsed() >= Duration::from_secs(5)
+        {
             // Explorer-Neustart bringt die Uhr unter Windows 10 zurück
             crate::clock::keep_hidden();
             self.clock_check = Instant::now();
         }
-        if self.active() && self.session.expired() && self.finish_retry.is_none_or(|t| Instant::now() >= t) {
+        if self.active()
+            && self.session.expired()
+            && self.finish_retry.is_none_or(|t| Instant::now() >= t)
+        {
             self.finish("timer", "");
         }
         self.schedule_tick();
@@ -556,30 +627,49 @@ impl Controller {
 
     /// Ist der Zeitplan gerade aktiv (im Fenster, kein Fokus)? Ende als Unix-Sekunden.
     pub fn schedule_until(&self) -> Option<f64> {
-        self.sched.lock().ok().and_then(|s| if s.focus { None } else { s.until })
+        self.sched
+            .lock()
+            .ok()
+            .and_then(|s| if s.focus { None } else { s.until })
     }
 
     /// Gerade freigegebene Seiten: (Seite, bis wann)
     pub fn unlocked_sites(&self) -> Vec<(String, f64)> {
         let t = now();
-        self.sched.lock().map(|s| s.unlocks.active(t).map(|(d, u)| (d.clone(), u)).collect()).unwrap_or_default()
+        self.sched
+            .lock()
+            .map(|s| s.unlocks.active(t).map(|(d, u)| (d.clone(), u)).collect())
+            .unwrap_or_default()
     }
 
     /// Zeitplan anwenden: im Fenster (nur Lernen-Profil, kein Fokus) die Lernen-Liste ohne Freigaben sperren.
     fn schedule_tick(&mut self) {
         while let Ok((domain, reason)) = self.unlock_rx.try_recv() {
             self.session.stats.add_unlock(now(), &domain, &reason);
-            self.info("Freigegeben", format!("{domain}: {} Min. „{reason}“", self.settings.unlock_minutes));
+            self.info(
+                "Freigegeben",
+                format!("{domain}: {} Min. „{reason}“", self.settings.unlock_minutes),
+            );
         }
         let t = now();
         let busy = self.active() || self.starting();
-        let until = if !busy && self.settings.schedule_on && self.settings.profile == crate::config::Profile::Lernen {
-            crate::schedule::window_end(t, crate::stats::local_offset(), self.settings.schedule_from, self.settings.schedule_to)
+        let until = if !busy
+            && self.settings.schedule_on
+            && self.settings.profile == crate::config::Profile::Lernen
+        {
+            crate::schedule::window_end(
+                t,
+                crate::stats::local_offset(),
+                self.settings.schedule_from,
+                self.settings.schedule_to,
+            )
         } else {
             None
         };
         let want = {
-            let Ok(mut sh) = self.sched.lock() else { return };
+            let Ok(mut sh) = self.sched.lock() else {
+                return;
+            };
             sh.focus = busy;
             sh.until = until;
             sh.label = crate::schedule::hhmm(self.settings.schedule_to);
@@ -592,11 +682,16 @@ impl Controller {
             self.sched_applied = None; // die Session bestimmt die Hosts-Datei
             return;
         }
-        let wait = self.sched_retry.as_ref().is_some_and(|(w, t)| *w == want && Instant::now() < *t);
+        let wait = self
+            .sched_retry
+            .as_ref()
+            .is_some_and(|(w, t)| *w == want && Instant::now() < *t);
         if want != self.sched_applied && !wait {
             let r = match &want {
                 Some(list) if !list.is_empty() => self.session.blocker.block(list).map(|_| ()),
-                _ if self.sched_applied.is_some() || self.session.blocker.is_blocked() => self.session.blocker.unblock().map(|_| ()),
+                _ if self.sched_applied.is_some() || self.session.blocker.is_blocked() => {
+                    self.session.blocker.unblock().map(|_| ())
+                }
                 _ => Ok(()),
             };
             match r {
@@ -607,7 +702,8 @@ impl Controller {
                 }
                 Err(e) if !self.sched_err => {
                     self.sched_err = true;
-                    self.sched_retry = Some((want.clone(), Instant::now() + Duration::from_secs(30)));
+                    self.sched_retry =
+                        Some((want.clone(), Instant::now() + Duration::from_secs(30)));
                     // Mac: der Sperr-Helfer fehlt noch -> einmal einrichten (Passwort-Abfrage von macOS)
                     #[cfg(target_os = "macos")]
                     if self.session.blocker.uses_helper() && !self.session.blocker.can_write() {
@@ -623,7 +719,10 @@ impl Controller {
                     }
                     self.error("Zeitplan sperrt nicht", e.0);
                 }
-                Err(_) => self.sched_retry = Some((want.clone(), Instant::now() + Duration::from_secs(30))),
+                Err(_) => {
+                    self.sched_retry =
+                        Some((want.clone(), Instant::now() + Duration::from_secs(30)))
+                }
             }
         }
         // Sperrseite läuft, solange der Zeitplan sperrt
@@ -640,7 +739,8 @@ impl Controller {
         }
         match ev {
             CamEvent::ViolationStart => {
-                self.violating_since = Some(Instant::now() - Duration::from_secs_f32(self.settings.grace_seconds));
+                self.violating_since =
+                    Some(Instant::now() - Duration::from_secs_f32(self.settings.grace_seconds));
                 self.session.note_phone_event();
                 if self.settings.alarm_sound {
                     self.alarm.start();
@@ -673,7 +773,9 @@ impl Controller {
     }
 
     pub fn snoozes_left(&self) -> u32 {
-        self.settings.max_false_alarms.saturating_sub(self.session.false_alarms())
+        self.settings
+            .max_false_alarms
+            .saturating_sub(self.session.false_alarms())
     }
 
     /// Fehlalarm-Pause: Alarm aus, Erkennung pausiert. Begrenzt pro Session.
@@ -710,7 +812,10 @@ impl Controller {
                 // Meist kurz gesperrt (Virenscanner prüft die Hosts-Datei). Nicht in jedem Frame neu probieren,
                 // sonst hängt die Oberfläche; Meldung nur beim ersten Mal.
                 if self.finish_retry.is_none() {
-                    self.error("Seiten noch gesperrt", format!("{} Focus Guard versucht es alle 10 Sekunden weiter.", e.0));
+                    self.error(
+                        "Seiten noch gesperrt",
+                        format!("{} Focus Guard versucht es alle 10 Sekunden weiter.", e.0),
+                    );
                 }
                 self.finish_retry = Some(Instant::now() + Duration::from_secs(10));
                 if !self.session.expired() {
@@ -732,13 +837,26 @@ impl Controller {
                         1 => "1 Mal am Handy erwischt.".to_string(),
                         n => format!("{n} Mal am Handy erwischt."),
                     };
-                    let streak = self.session.stats.data.overview(now(), crate::stats::local_offset()).streak;
-                    let serie = if streak >= 2 { format!(" {streak} Tage in Folge gelernt!") } else { String::new() };
+                    let streak = self
+                        .session
+                        .stats
+                        .data
+                        .overview(now(), crate::stats::local_offset())
+                        .streak;
+                    let serie = if streak >= 2 {
+                        format!(" {streak} Tage in Folge gelernt!")
+                    } else {
+                        String::new()
+                    };
                     self.finished =
                         Some(("FERTIG!".into(), format!("{mins} Min. {} geschafft. {x}{serie} Seiten und Apps sind wieder frei.", self.settings.profile.name())));
-                    self.alarm.play_sound(self.settings.finish_sound, self.settings.finish_secs);
+                    self.alarm
+                        .play_sound(self.settings.finish_sound, self.settings.finish_secs);
                 } else {
-                    self.info("Fokus abgebrochen", format!("Nach {mins} Min. Die Seiten sind wieder frei."));
+                    self.info(
+                        "Fokus abgebrochen",
+                        format!("Nach {mins} Min. Die Seiten sind wieder frei."),
+                    );
                 }
                 true
             }
@@ -766,7 +884,11 @@ impl Controller {
             let r = if on {
                 h.setup(&domains).map(|_| {
                     let (ok, msg) = h.verify(&domains, None);
-                    if ok { msg } else { format!("Zertifikat installiert, aber: {msg}") }
+                    if ok {
+                        msg
+                    } else {
+                        format!("Zertifikat installiert, aber: {msg}")
+                    }
                 })
             } else {
                 h.teardown().map(|_| "Zertifikat entfernt. Gesperrte https-Seiten zeigen jetzt eine Browser-Fehlerseite.".into())
@@ -786,7 +908,11 @@ impl Controller {
         self.https_job = Some(std::thread::spawn(move || {
             let (ok, msg) = h.verify(&domains, None);
             wake();
-            if ok { Ok(msg) } else { Err(msg) }
+            if ok {
+                Ok(msg)
+            } else {
+                Err(msg)
+            }
         }));
     }
 
@@ -831,7 +957,11 @@ mod tests {
     impl FrameSource for Blank {
         fn read(&mut self) -> Result<Option<Rgb>, String> {
             std::thread::sleep(Duration::from_millis(20));
-            Ok(Some(Rgb { w: 32, h: 24, data: vec![30; 32 * 24 * 3] }))
+            Ok(Some(Rgb {
+                w: 32,
+                h: 24,
+                data: vec![30; 32 * 24 * 3],
+            }))
         }
     }
 
@@ -843,7 +973,15 @@ mod tests {
             learned_path: Some(e.dir.path().join("learned.json")),
             ..Settings::default()
         };
-        Controller::new(s, Some(e.dir.path().join("settings.json")), e.session(), None, opener, (0, 0), Arc::new(|| {}))
+        Controller::new(
+            s,
+            Some(e.dir.path().join("settings.json")),
+            e.session(),
+            None,
+            opener,
+            (0, 0),
+            Arc::new(|| {}),
+        )
     }
 
     fn ok_cam() -> Opener {
@@ -878,13 +1016,19 @@ mod tests {
         c.settings.schedule_to = 24 * 60;
         let hosts = || std::fs::read_to_string(e.dir.path().join("hosts")).unwrap();
         c.poll();
-        assert!(hosts().contains("youtube.com") && hosts().contains("instagram.com"), "Zeitplan sperrt");
+        assert!(
+            hosts().contains("youtube.com") && hosts().contains("instagram.com"),
+            "Zeitplan sperrt"
+        );
         assert!(c.schedule_until().is_some());
         let port = c.blockpage.as_ref().unwrap().http_port.unwrap();
 
         // Sperrseite im Zeitplan: mit Grund-Feld
         let page = http(port, "GET / HTTP/1.1\r\nHost: www.youtube.com\r\n\r\n");
-        assert!(page.contains("fg-form") && page.contains("Gesperrt bis"), "{page}");
+        assert!(
+            page.contains("fg-form") && page.contains("Gesperrt bis"),
+            "{page}"
+        );
         // zu kurzer Grund
         let body = r#"{"reason":"will halt"}"#;
         let r = http(port, &format!("POST /__focusguard/unlock HTTP/1.1\r\nHost: www.youtube.com\r\nContent-Length: {}\r\n\r\n{body}", body.len()));
@@ -896,14 +1040,26 @@ mod tests {
         let r = http(port, &format!("POST /__focusguard/unlock HTTP/1.1\r\nHost: www.youtube.com\r\nContent-Length: {}\r\n\r\n{body}", body.len()));
         assert!(r.contains(r#""ok":true"#), "{r}");
         c.poll();
-        assert!(!hosts().contains("youtube.com") && hosts().contains("instagram.com"), "nur YouTube frei:\n{}", hosts());
+        assert!(
+            !hosts().contains("youtube.com") && hosts().contains("instagram.com"),
+            "nur YouTube frei:\n{}",
+            hosts()
+        );
         assert_eq!(c.session.stats.data.unlocks.len(), 1);
         assert_eq!(c.session.stats.data.unlocks[0].domain, "youtube.com");
-        assert!(http(port, "GET /__focusguard/status HTTP/1.1\r\nHost: youtube.com\r\n\r\n").contains(r#""unlocked":true"#));
+        assert!(http(
+            port,
+            "GET /__focusguard/status HTTP/1.1\r\nHost: youtube.com\r\n\r\n"
+        )
+        .contains(r#""unlocked":true"#));
         assert_eq!(c.unlocked_sites().len(), 1);
 
         // Freigabe abgelaufen: wieder gesperrt
-        c.sched.lock().unwrap().unlocks.grant("youtube.com", now() - 1.0);
+        c.sched
+            .lock()
+            .unwrap()
+            .unlocks
+            .grant("youtube.com", now() - 1.0);
         c.poll();
         assert!(hosts().contains("youtube.com"), "nach Ablauf wieder zu");
 
@@ -915,7 +1071,10 @@ mod tests {
         assert!(r.contains(r#""ok":false"#), "{r}");
         assert!(c.finish("emergency", "Test"));
         c.poll();
-        assert!(hosts().contains("youtube.com"), "nach dem Fokus sperrt wieder der Zeitplan");
+        assert!(
+            hosts().contains("youtube.com"),
+            "nach dem Fokus sperrt wieder der Zeitplan"
+        );
 
         // Schneiden gewählt: Zeitplan ruht
         c.settings.profile = crate::config::Profile::Schneiden;
@@ -933,7 +1092,10 @@ mod tests {
         assert!(c.start_session(10));
         wait(&mut c, |c| c.active());
         let hosts = std::fs::read_to_string(e.dir.path().join("hosts")).unwrap();
-        assert!(hosts.contains("netflix.com") && !hosts.contains("youtube.com"), "{hosts}");
+        assert!(
+            hosts.contains("netflix.com") && !hosts.contains("youtube.com"),
+            "{hosts}"
+        );
         assert_eq!(c.session.profile(), Some(crate::config::Profile::Schneiden));
         // App-Neustart mitten im Fokus: Profil kommt aus der Session, auch wenn die Einstellung anders ist
         c.shutdown();
@@ -942,8 +1104,16 @@ mod tests {
         c2.recover();
         assert_eq!(c2.settings.profile, crate::config::Profile::Schneiden);
         assert!(c2.finish("timer", ""));
-        assert_eq!(c2.session.stats.data.sessions[0].profile, crate::config::Profile::Schneiden);
-        assert!(c2.finished.as_ref().unwrap().1.contains("Schneiden geschafft"));
+        assert_eq!(
+            c2.session.stats.data.sessions[0].profile,
+            crate::config::Profile::Schneiden
+        );
+        assert!(c2
+            .finished
+            .as_ref()
+            .unwrap()
+            .1
+            .contains("Schneiden geschafft"));
     }
 
     #[test]
@@ -980,7 +1150,10 @@ mod tests {
         assert!(!c.start_session(25), "kein Doppelstart");
         wait(&mut c, |c| c.active());
         assert!(c.session.blocker.is_blocked());
-        assert_eq!(Settings::load_from(&e.dir.path().join("settings.json")).last_duration_min, 25);
+        assert_eq!(
+            Settings::load_from(&e.dir.path().join("settings.json")).last_duration_min,
+            25
+        );
         let port = c.blockpage.as_ref().unwrap().http_port.unwrap();
         let mut s = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
         use std::io::{Read, Write};
@@ -1009,7 +1182,10 @@ mod tests {
         assert_eq!(st.phone_events.len(), 1);
         assert_eq!(st.false_alarms.len(), 1);
         assert_eq!(st.sessions[0].ended_by, "timer");
-        assert!(c.finished.as_ref().is_some_and(|(t, m)| t == "FERTIG!" && m.contains("2 Mal am Handy")));
+        assert!(c
+            .finished
+            .as_ref()
+            .is_some_and(|(t, m)| t == "FERTIG!" && m.contains("2 Mal am Handy")));
     }
 
     #[test]
@@ -1020,7 +1196,9 @@ mod tests {
         wait(&mut c, |c| !c.starting());
         assert!(c.active() && c.session.blocker.is_blocked());
         assert!(!c.camera_live() && c.worker.is_none());
-        assert!(matches!(c.notices.last(), Some(Notice::Info(t, m)) if t == "Fokus ohne Kamera" && m.contains("Keine Kamera gefunden.")));
+        assert!(
+            matches!(c.notices.last(), Some(Notice::Info(t, m)) if t == "Fokus ohne Kamera" && m.contains("Keine Kamera gefunden."))
+        );
         // Pause/Weiter startet keine Kamera
         assert!(c.pause() && c.resume());
         assert!(c.worker.is_none());
@@ -1045,9 +1223,17 @@ mod tests {
         for _ in 0..50 {
             c.poll();
         }
-        assert!(t.elapsed() < Duration::from_secs(3), "poll darf nicht hängen: {:?}", t.elapsed());
+        assert!(
+            t.elapsed() < Duration::from_secs(3),
+            "poll darf nicht hängen: {:?}",
+            t.elapsed()
+        );
         assert!(c.active());
-        let errs = c.notices.iter().filter(|n| matches!(n, Notice::Error(t, _) if t == "Seiten noch gesperrt")).count();
+        let errs = c
+            .notices
+            .iter()
+            .filter(|n| matches!(n, Notice::Error(t, _) if t == "Seiten noch gesperrt"))
+            .count();
         assert_eq!(errs, 1, "Meldung nur einmal");
         // Datei wieder da: nächster Versuch gibt frei
         std::fs::remove_dir(&hosts).unwrap();
@@ -1134,8 +1320,11 @@ mod tests {
     fn no_admin_rights_is_explained() {
         let e = Env::new();
         let mut c = ctl(&e, ok_cam());
-        c.session.blocker = crate::blocker::HostsBlocker::at(e.dir.path().join("gibtsnicht").join("hosts"));
+        c.session.blocker =
+            crate::blocker::HostsBlocker::at(e.dir.path().join("gibtsnicht").join("hosts"));
         assert!(!c.start_session(10));
-        assert!(matches!(c.notices.last(), Some(Notice::Error(t, _)) if t == "Keine Administrator-Rechte"));
+        assert!(
+            matches!(c.notices.last(), Some(Notice::Error(t, _)) if t == "Keine Administrator-Rechte")
+        );
     }
 }

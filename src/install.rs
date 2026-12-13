@@ -23,12 +23,23 @@ pub enum Plan {
 }
 
 fn same_path(a: &Path, b: &Path) -> bool {
-    let norm = |p: &Path| p.to_string_lossy().replace('/', "\\").trim_end_matches('\\').to_lowercase();
+    let norm = |p: &Path| {
+        p.to_string_lossy()
+            .replace('/', "\\")
+            .trim_end_matches('\\')
+            .to_lowercase()
+    };
     norm(a) == norm(b)
 }
 
 /// Entscheidung, rein aus Pfaden und Versionen (testbar).
-pub fn plan(current_exe: &Path, target: &Path, target_exists: bool, installed_version: Option<&str>, mine: &str) -> Plan {
+pub fn plan(
+    current_exe: &Path,
+    target: &Path,
+    target_exists: bool,
+    installed_version: Option<&str>,
+    mine: &str,
+) -> Plan {
     if same_path(current_exe, target) {
         return Plan::RunHere;
     }
@@ -45,15 +56,22 @@ pub fn plan(current_exe: &Path, target: &Path, target_exists: bool, installed_ve
 /// umbenannt (Windows erlaubt das bei laufenden exe-Dateien) und beim nächsten Start aufgeräumt.
 pub fn place(data: &[u8], target: &Path) -> Result<()> {
     if let Some(dir) = target.parent() {
-        std::fs::create_dir_all(dir).with_context(|| format!("{} nicht anlegbar", dir.display()))?;
+        std::fs::create_dir_all(dir)
+            .with_context(|| format!("{} nicht anlegbar", dir.display()))?;
     }
     if !target.exists() {
         let tmp = target.with_file_name("FocusGuard.new.exe");
-        std::fs::write(&tmp, data).with_context(|| format!("{} nicht schreibbar", tmp.display()))?;
+        std::fs::write(&tmp, data)
+            .with_context(|| format!("{} nicht schreibbar", tmp.display()))?;
         std::fs::rename(&tmp, target).context("exe nicht an ihren Platz verschiebbar")?;
         return Ok(());
     }
-    crate::update::swap_in(target, &target.with_file_name("FocusGuard.new.exe"), data, data.len() as u64)
+    crate::update::swap_in(
+        target,
+        &target.with_file_name("FocusGuard.new.exe"),
+        data,
+        data.len() as u64,
+    )
 }
 
 /// Läuft gerade eine Fokus-Session? Dann wird nicht deinstalliert (sonst wäre das ein Notausgang ohne Hürde).
@@ -72,7 +90,10 @@ pub const START_TASK: &str = "Focus Guard Start";
 pub const AUTOSTART_AGENT: &str = "de.focusguard.autostart";
 
 fn xml_escape(s: &str) -> String {
-    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
 }
 
 /// Windows: Aufgabe "beim Anmelden starten", mit höchsten Rechten (keine UAC-Abfrage), auch im Akkubetrieb.
@@ -92,7 +113,12 @@ pub fn task_xml_for(exe: &str, user: &str, logon: bool) -> String {
             "<Arguments>--autostart</Arguments>",
         )
     } else {
-        ("Focus Guard ohne Admin-Nachfrage starten", "<Triggers/>".to_string(), "Parallel", "")
+        (
+            "Focus Guard ohne Admin-Nachfrage starten",
+            "<Triggers/>".to_string(),
+            "Parallel",
+            "",
+        )
     };
     format!(
         r#"<?xml version="1.0" encoding="UTF-16"?>
@@ -139,9 +165,15 @@ pub fn set_autostart(on: bool) -> Result<()> {
     }
     #[cfg(target_os = "macos")]
     {
-        let home = std::env::var_os("HOME").map(PathBuf::from).context("HOME unbekannt")?;
-        let plist = home.join("Library/LaunchAgents").join(format!("{AUTOSTART_AGENT}.plist"));
-        let bundle = std::env::current_exe().ok().and_then(|e| crate::update::bundle_of(&e));
+        let home = std::env::var_os("HOME")
+            .map(PathBuf::from)
+            .context("HOME unbekannt")?;
+        let plist = home
+            .join("Library/LaunchAgents")
+            .join(format!("{AUTOSTART_AGENT}.plist"));
+        let bundle = std::env::current_exe()
+            .ok()
+            .and_then(|e| crate::update::bundle_of(&e));
         match (on, bundle) {
             (true, Some(b)) => {
                 std::fs::create_dir_all(plist.parent().unwrap_or(&home))?;
@@ -166,20 +198,26 @@ pub fn set_autostart(on: bool) -> Result<()> {
 }
 
 #[cfg(windows)]
-pub use win::{ensure_registered, install_dir, install_self, installed_exe, installed_version, launch_via_task, uninstall_files};
+pub use win::{
+    ensure_registered, install_dir, install_self, installed_exe, installed_version,
+    launch_via_task, uninstall_files,
+};
 
 #[cfg(windows)]
 mod win {
     use super::*;
     use windows::core::{Interface, HSTRING, PCWSTR};
-    use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoTaskMemFree, IPersistFile, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED};
+    use windows::Win32::System::Com::{
+        CoCreateInstance, CoInitializeEx, CoTaskMemFree, IPersistFile, CLSCTX_INPROC_SERVER,
+        COINIT_APARTMENTTHREADED,
+    };
     use windows::Win32::System::Registry::{
-        RegCloseKey, RegCreateKeyExW, RegDeleteTreeW, RegGetValueW, RegSetValueExW, HKEY, HKEY_LOCAL_MACHINE, KEY_WRITE,
-        REG_DWORD, REG_OPTION_NON_VOLATILE, REG_SZ, RRF_RT_REG_SZ,
+        RegCloseKey, RegCreateKeyExW, RegDeleteTreeW, RegGetValueW, RegSetValueExW, HKEY,
+        HKEY_LOCAL_MACHINE, KEY_WRITE, REG_DWORD, REG_OPTION_NON_VOLATILE, REG_SZ, RRF_RT_REG_SZ,
     };
     use windows::Win32::UI::Shell::{
-        FOLDERID_CommonPrograms, FOLDERID_ProgramFiles, FOLDERID_PublicDesktop, IShellLinkW, SHGetKnownFolderPath, ShellLink,
-        KF_FLAG_DEFAULT,
+        FOLDERID_CommonPrograms, FOLDERID_ProgramFiles, FOLDERID_PublicDesktop, IShellLinkW,
+        SHGetKnownFolderPath, ShellLink, KF_FLAG_DEFAULT,
     };
 
     fn known_folder(id: &windows::core::GUID) -> Option<PathBuf> {
@@ -237,25 +275,48 @@ mod win {
 
     fn set_str(key: HKEY, name: &str, value: &str) -> Result<()> {
         let data = wide(value);
-        let bytes = unsafe { std::slice::from_raw_parts(data.as_ptr() as *const u8, data.len() * 2) };
-        unsafe { RegSetValueExW(key, &HSTRING::from(name), None, REG_SZ, Some(bytes)) }.ok().context(format!("Registry: {name}"))
+        let bytes =
+            unsafe { std::slice::from_raw_parts(data.as_ptr() as *const u8, data.len() * 2) };
+        unsafe { RegSetValueExW(key, &HSTRING::from(name), None, REG_SZ, Some(bytes)) }
+            .ok()
+            .context(format!("Registry: {name}"))
     }
 
     fn set_dword(key: HKEY, name: &str, value: u32) -> Result<()> {
-        unsafe { RegSetValueExW(key, &HSTRING::from(name), None, REG_DWORD, Some(&value.to_le_bytes())) }
-            .ok()
-            .context(format!("Registry: {name}"))
+        unsafe {
+            RegSetValueExW(
+                key,
+                &HSTRING::from(name),
+                None,
+                REG_DWORD,
+                Some(&value.to_le_bytes()),
+            )
+        }
+        .ok()
+        .context(format!("Registry: {name}"))
     }
 
     /// Eintrag unter „Apps & Features“ (Einstellungen → Apps), inkl. Deinstallieren-Knopf.
     fn register(exe: &Path) -> Result<()> {
         let dir = exe.parent().unwrap_or(exe);
-        let size_kb = std::fs::metadata(exe).map(|m| (m.len() / 1024) as u32).unwrap_or(0);
+        let size_kb = std::fs::metadata(exe)
+            .map(|m| (m.len() / 1024) as u32)
+            .unwrap_or(0);
         let mut key = HKEY::default();
         unsafe {
-            RegCreateKeyExW(HKEY_LOCAL_MACHINE, &HSTRING::from(UNINSTALL_KEY), None, PCWSTR::null(), REG_OPTION_NON_VOLATILE, KEY_WRITE, None, &mut key, None)
-                .ok()
-                .context("Registry nicht beschreibbar")?;
+            RegCreateKeyExW(
+                HKEY_LOCAL_MACHINE,
+                &HSTRING::from(UNINSTALL_KEY),
+                None,
+                PCWSTR::null(),
+                REG_OPTION_NON_VOLATILE,
+                KEY_WRITE,
+                None,
+                &mut key,
+                None,
+            )
+            .ok()
+            .context("Registry nicht beschreibbar")?;
         }
         let exe_s = exe.display().to_string();
         let r = (|| {
@@ -265,8 +326,16 @@ mod win {
             set_str(key, "DisplayIcon", &format!("{exe_s},0"))?;
             set_str(key, "InstallLocation", &dir.display().to_string())?;
             set_str(key, "UninstallString", &format!("\"{exe_s}\" --uninstall"))?;
-            set_str(key, "QuietUninstallString", &format!("\"{exe_s}\" --uninstall --quiet"))?;
-            set_str(key, "URLInfoAbout", &format!("https://github.com/{}", crate::update::REPO))?;
+            set_str(
+                key,
+                "QuietUninstallString",
+                &format!("\"{exe_s}\" --uninstall --quiet"),
+            )?;
+            set_str(
+                key,
+                "URLInfoAbout",
+                &format!("https://github.com/{}", crate::update::REPO),
+            )?;
             set_dword(key, "EstimatedSize", size_kb)?;
             set_dword(key, "NoModify", 1)?;
             set_dword(key, "NoRepair", 1)
@@ -301,7 +370,9 @@ mod win {
     /// Aufgabe "beim Anmelden starten" anlegen bzw. entfernen (schtasks, XML in UTF-16 mit BOM).
     pub fn set_autostart(on: bool) -> Result<()> {
         if !on {
-            let _ = crate::platform::quiet("schtasks").args(["/Delete", "/TN", AUTOSTART_TASK, "/F"]).output();
+            let _ = crate::platform::quiet("schtasks")
+                .args(["/Delete", "/TN", AUTOSTART_TASK, "/F"])
+                .output();
             return Ok(());
         }
         let exe = installed_exe();
@@ -325,7 +396,10 @@ mod win {
             .context("schtasks nicht startbar")?;
         let _ = std::fs::remove_file(&path);
         if !out.status.success() {
-            anyhow::bail!("Autostart nicht eingerichtet: {}", String::from_utf8_lossy(&out.stdout).trim());
+            anyhow::bail!(
+                "Autostart nicht eingerichtet: {}",
+                String::from_utf8_lossy(&out.stdout).trim()
+            );
         }
         Ok(())
     }
@@ -335,16 +409,21 @@ mod win {
         for lnk in shortcut_paths() {
             create_shortcut(&lnk, exe).with_context(|| format!("Verknüpfung {}", lnk.display()))?;
         }
-        let _ = create_task(START_TASK, &task_xml_for(&exe.to_string_lossy(), &current_user()?, false));
+        let _ = create_task(
+            START_TASK,
+            &task_xml_for(&exe.to_string_lossy(), &current_user()?, false),
+        );
         register(exe)
     }
 
     fn current_user() -> Result<String> {
-        Ok(match (std::env::var("USERDOMAIN"), std::env::var("USERNAME")) {
-            (Ok(d), Ok(u)) => format!("{d}\\{u}"),
-            (_, Ok(u)) => u,
-            _ => anyhow::bail!("Benutzername unbekannt"),
-        })
+        Ok(
+            match (std::env::var("USERDOMAIN"), std::env::var("USERNAME")) {
+                (Ok(d), Ok(u)) => format!("{d}\\{u}"),
+                (_, Ok(u)) => u,
+                _ => anyhow::bail!("Benutzername unbekannt"),
+            },
+        )
     }
 
     /// Aufgabe aus XML anlegen (UTF-16 mit BOM, wie schtasks es will).
@@ -353,11 +432,17 @@ mod win {
         bytes.extend(xml.encode_utf16().flat_map(|c| c.to_le_bytes()));
         let path = std::env::temp_dir().join(format!("focusguard-{}.xml", name.replace(' ', "-")));
         std::fs::write(&path, bytes)?;
-        let out = crate::platform::quiet("schtasks").args(["/Create", "/F", "/TN", name, "/XML"]).arg(&path).output();
+        let out = crate::platform::quiet("schtasks")
+            .args(["/Create", "/F", "/TN", name, "/XML"])
+            .arg(&path)
+            .output();
         let _ = std::fs::remove_file(&path);
         let out = out.context("schtasks nicht startbar")?;
         if !out.status.success() {
-            anyhow::bail!("Aufgabe {name} nicht angelegt: {}", String::from_utf8_lossy(&out.stdout).trim());
+            anyhow::bail!(
+                "Aufgabe {name} nicht angelegt: {}",
+                String::from_utf8_lossy(&out.stdout).trim()
+            );
         }
         Ok(())
     }
@@ -365,11 +450,16 @@ mod win {
     /// Normaler Start ohne Admin-Rechte: über die Aufgabe mit Admin-Rechten starten (keine Nachfrage).
     /// Nur, wenn diese exe die installierte ist (sonst würde eine andere Version starten).
     pub fn launch_via_task() -> bool {
-        let Ok(me) = std::env::current_exe() else { return false };
+        let Ok(me) = std::env::current_exe() else {
+            return false;
+        };
         if !same_path(&me, &installed_exe()) {
             return false;
         }
-        crate::platform::quiet("schtasks").args(["/Run", "/TN", START_TASK]).output().is_ok_and(|o| o.status.success())
+        crate::platform::quiet("schtasks")
+            .args(["/Run", "/TN", START_TASK])
+            .output()
+            .is_ok_and(|o| o.status.success())
     }
 
     /// Diese exe installieren. Gibt den Pfad der installierten exe zurück.
@@ -389,7 +479,9 @@ mod win {
     pub fn uninstall_files() -> Vec<String> {
         let mut errors = Vec::new();
         let _ = set_autostart(false);
-        let _ = crate::platform::quiet("schtasks").args(["/Delete", "/TN", START_TASK, "/F"]).output();
+        let _ = crate::platform::quiet("schtasks")
+            .args(["/Delete", "/TN", START_TASK, "/F"])
+            .output();
         crate::clock::restore();
         crate::browser_lock::unlock();
         for lnk in shortcut_paths() {
@@ -417,15 +509,32 @@ mod win {
             // Die laufende exe kurz nach Prozessende per cmd löschen. raw_arg: Rust würde die
             // Anführungszeichen sonst als \" maskieren, das versteht cmd nicht.
             use std::os::windows::process::CommandExt;
-            let cmd = format!("/c ping -n 3 127.0.0.1 >nul & rmdir /s /q \"{}\"", dir.display());
-            if let Err(e) = crate::platform::quiet("cmd").raw_arg(&cmd).current_dir(temp).spawn() {
+            let cmd = format!(
+                "/c ping -n 3 127.0.0.1 >nul & rmdir /s /q \"{}\"",
+                dir.display()
+            );
+            if let Err(e) = crate::platform::quiet("cmd")
+                .raw_arg(&cmd)
+                .current_dir(temp)
+                .spawn()
+            {
                 errors.push(format!("{}: {e}", dir.display()));
             }
             // Falls cmd das nicht schafft: spätestens beim nächsten Neustart weg
             unsafe {
-                use windows::Win32::Storage::FileSystem::{MoveFileExW, MOVEFILE_DELAY_UNTIL_REBOOT};
-                let _ = MoveFileExW(&HSTRING::from(dir.join(EXE_NAME).as_os_str()), PCWSTR::null(), MOVEFILE_DELAY_UNTIL_REBOOT);
-                let _ = MoveFileExW(&HSTRING::from(dir.as_os_str()), PCWSTR::null(), MOVEFILE_DELAY_UNTIL_REBOOT);
+                use windows::Win32::Storage::FileSystem::{
+                    MoveFileExW, MOVEFILE_DELAY_UNTIL_REBOOT,
+                };
+                let _ = MoveFileExW(
+                    &HSTRING::from(dir.join(EXE_NAME).as_os_str()),
+                    PCWSTR::null(),
+                    MOVEFILE_DELAY_UNTIL_REBOOT,
+                );
+                let _ = MoveFileExW(
+                    &HSTRING::from(dir.as_os_str()),
+                    PCWSTR::null(),
+                    MOVEFILE_DELAY_UNTIL_REBOOT,
+                );
             }
         }
         errors
@@ -459,12 +568,36 @@ mod tests {
     fn plan_decides_install_launch_or_run() {
         let target = Path::new(r"C:\Program Files\Focus Guard\FocusGuard.exe");
         let dl = Path::new(r"C:\Users\x\Downloads\FocusGuard.exe");
-        assert_eq!(plan(Path::new(r"c:\program files\focus guard\focusguard.exe"), target, true, Some("2.4.0"), "2.4.0"), Plan::RunHere);
-        assert_eq!(plan(dl, target, false, None, "2.4.0"), Plan::InstallThenLaunch);
-        assert_eq!(plan(dl, target, true, Some("2.3.1"), "2.4.0"), Plan::InstallThenLaunch);
-        assert_eq!(plan(dl, target, true, Some("2.4.0"), "2.4.0"), Plan::LaunchInstalled);
-        assert_eq!(plan(dl, target, true, Some("2.5.0"), "2.4.0"), Plan::LaunchInstalled);
-        assert_eq!(plan(dl, target, true, None, "2.4.0"), Plan::InstallThenLaunch);
+        assert_eq!(
+            plan(
+                Path::new(r"c:\program files\focus guard\focusguard.exe"),
+                target,
+                true,
+                Some("2.4.0"),
+                "2.4.0"
+            ),
+            Plan::RunHere
+        );
+        assert_eq!(
+            plan(dl, target, false, None, "2.4.0"),
+            Plan::InstallThenLaunch
+        );
+        assert_eq!(
+            plan(dl, target, true, Some("2.3.1"), "2.4.0"),
+            Plan::InstallThenLaunch
+        );
+        assert_eq!(
+            plan(dl, target, true, Some("2.4.0"), "2.4.0"),
+            Plan::LaunchInstalled
+        );
+        assert_eq!(
+            plan(dl, target, true, Some("2.5.0"), "2.4.0"),
+            Plan::LaunchInstalled
+        );
+        assert_eq!(
+            plan(dl, target, true, None, "2.4.0"),
+            Plan::InstallThenLaunch
+        );
     }
 
     #[test]
@@ -485,25 +618,66 @@ mod tests {
     #[test]
     fn autostart_definitions_are_well_formed() {
         let x = task_xml(r"C:\Program Files\Focus Guard\FocusGuard.exe", r"PC\emil");
-        assert!(x.contains("<Command>C:\\Program Files\\Focus Guard\\FocusGuard.exe</Command>"), "{x}");
-        assert!(x.contains("<Arguments>--autostart</Arguments>") && x.contains("<RunLevel>HighestAvailable</RunLevel>"));
-        assert!(x.contains("<DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>"), "auch im Akkubetrieb");
+        assert!(
+            x.contains("<Command>C:\\Program Files\\Focus Guard\\FocusGuard.exe</Command>"),
+            "{x}"
+        );
+        assert!(
+            x.contains("<Arguments>--autostart</Arguments>")
+                && x.contains("<RunLevel>HighestAvailable</RunLevel>")
+        );
+        assert!(
+            x.contains("<DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>"),
+            "auch im Akkubetrieb"
+        );
         // Start per Klick: ohne Anmelde-Auslöser, ohne --autostart, parallel (zweiter Klick holt das Fenster nach vorne)
-        let s = task_xml_for(r"C:\Program Files\Focus Guard\FocusGuard.exe", r"PC\nutzer", false);
-        assert!(s.contains("<Triggers/>") && !s.contains("LogonTrigger") && !s.contains("--autostart"), "{s}");
-        assert!(s.contains("<MultipleInstancesPolicy>Parallel</MultipleInstancesPolicy>") && s.contains("<RunLevel>HighestAvailable</RunLevel>"));
+        let s = task_xml_for(
+            r"C:\Program Files\Focus Guard\FocusGuard.exe",
+            r"PC\nutzer",
+            false,
+        );
+        assert!(
+            s.contains("<Triggers/>") && !s.contains("LogonTrigger") && !s.contains("--autostart"),
+            "{s}"
+        );
+        assert!(
+            s.contains("<MultipleInstancesPolicy>Parallel</MultipleInstancesPolicy>")
+                && s.contains("<RunLevel>HighestAvailable</RunLevel>")
+        );
         assert!(x.contains("<MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>"));
         let p = launch_agent_plist("/Applications/Focus Guard.app");
-        assert!(p.contains("<string>/Applications/Focus Guard.app</string>") && p.contains("<string>--autostart</string>"));
-        assert!(launch_agent_plist("/A&B.app").contains("/A&amp;B.app"), "XML-sicher");
+        assert!(
+            p.contains("<string>/Applications/Focus Guard.app</string>")
+                && p.contains("<string>--autostart</string>")
+        );
+        assert!(
+            launch_agent_plist("/A&B.app").contains("/A&amp;B.app"),
+            "XML-sicher"
+        );
     }
 
     #[test]
     fn running_session_blocks_uninstall() {
         let dir = crate::testutil::TempDir::new();
         assert!(!session_running(dir.path(), 100.0));
-        let s = crate::session::State { start: 0.0, end: 200.0, planned_min: 3, domains: vec![], phone_events: 0, false_alarms: 0, paused_at: None, paused_total: 0.0, pauses: 0, profile: Default::default(), mega: false };
-        std::fs::write(dir.path().join("session.json"), serde_json::to_vec(&s).unwrap()).unwrap();
+        let s = crate::session::State {
+            start: 0.0,
+            end: 200.0,
+            planned_min: 3,
+            domains: vec![],
+            phone_events: 0,
+            false_alarms: 0,
+            paused_at: None,
+            paused_total: 0.0,
+            pauses: 0,
+            profile: Default::default(),
+            mega: false,
+        };
+        std::fs::write(
+            dir.path().join("session.json"),
+            serde_json::to_vec(&s).unwrap(),
+        )
+        .unwrap();
         assert!(session_running(dir.path(), 100.0));
         assert!(!session_running(dir.path(), 300.0));
     }

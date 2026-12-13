@@ -9,7 +9,9 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use eframe::egui::{self, pos2, vec2, Align2, Color32, CornerRadius, Id, Key, Rect, RichText, Sense, Stroke, Ui};
+use eframe::egui::{
+    self, pos2, vec2, Align2, Color32, CornerRadius, Id, Key, Rect, RichText, Sense, Stroke, Ui,
+};
 
 use crate::controller::{Controller, Notice};
 use crate::timefmt::*;
@@ -17,13 +19,27 @@ use dialogs::{Emergency, HttpsState, Outcome, Sites, SitesAction};
 use theme::*;
 
 enum Dialog {
-    Message { title: String, text: String, error: bool },
-    HttpsConsent { then_start: Option<u32> },
+    Message {
+        title: String,
+        text: String,
+        error: bool,
+    },
+    HttpsConsent {
+        then_start: Option<u32>,
+    },
     Sites(Sites),
     Emergency(Emergency),
     Stats(Box<crate::stats::Overview>),
-    Camera { names: Vec<String>, sel: u32, on: bool },
-    Sound { sound: crate::alarm::Sound, secs: u32 },
+    Camera {
+        names: Vec<String>,
+        sel: u32,
+        on: bool,
+    },
+    Sound {
+        sound: crate::alarm::Sound,
+        secs: u32,
+        clip: Option<dialogs::ClipEditor>,
+    },
     MegaConfirm(u32),
     MegaApps(dialogs::MegaApps),
 }
@@ -107,7 +123,10 @@ impl FocusApp {
         // Nur in der echten App: nach Updates schauen (Selbsttest und Tests bleiben offline)
         crate::update::cleanup_old();
         let ctx = cc.egui_ctx.clone();
-        crate::update::check_in_background(app.update.clone(), Arc::new(move || ctx.request_repaint()));
+        crate::update::check_in_background(
+            app.update.clone(),
+            Arc::new(move || ctx.request_repaint()),
+        );
         app
     }
 
@@ -115,7 +134,10 @@ impl FocusApp {
     pub fn create(ctx: &egui::Context, mut ctl: Controller, monitors: usize) -> Self {
         theme::install(ctx);
         ctl.recover();
-        let minutes = ctl.settings.last_duration_min.clamp(MIN_MINUTES, MAX_MINUTES);
+        let minutes = ctl
+            .settings
+            .last_duration_min
+            .clamp(MIN_MINUTES, MAX_MINUTES);
         FocusApp {
             ctl,
             minutes,
@@ -156,8 +178,13 @@ impl FocusApp {
             return;
         }
         // Beim ersten Start einmal die https-Sperrseite anbieten
-        if self.https_supported && !self.ctl.settings.https_page && !self.ctl.settings.https_prompted {
-            self.dialogs.push_back(Dialog::HttpsConsent { then_start: Some(self.minutes) });
+        if self.https_supported
+            && !self.ctl.settings.https_page
+            && !self.ctl.settings.https_prompted
+        {
+            self.dialogs.push_back(Dialog::HttpsConsent {
+                then_start: Some(self.minutes),
+            });
             return;
         }
         if self.ctl.settings.mega {
@@ -195,8 +222,13 @@ impl FocusApp {
         let idle = !active && !busy;
         let hovering = idle && inside(hover_pos) && self.dialogs.is_empty();
         let hover_t = ctx.animate_bool_with_time(id.with("h"), hovering, 0.15);
-        let press_t = ctx.animate_bool_with_time(id.with("p"), hovering && resp.is_pointer_button_down_on(), 0.09);
-        let alert_t = ctx.animate_bool_with_time(id.with("a"), self.ctl.violation_secs().is_some(), 0.22);
+        let press_t = ctx.animate_bool_with_time(
+            id.with("p"),
+            hovering && resp.is_pointer_button_down_on(),
+            0.09,
+        );
+        let alert_t =
+            ctx.animate_bool_with_time(id.with("a"), self.ctl.violation_secs().is_some(), 0.22);
         let fade_t = ctx.animate_bool_with_time(id.with("f"), active, 0.25);
         let thick = (side * 0.07).max(14.0);
         let p = ui.painter();
@@ -248,7 +280,13 @@ impl FocusApp {
             let rem = self.ctl.session.remaining();
             let shown = rem as f32 / total as f32 * fade_t + (1.0 - fade_t); // beim Start weich vom Vollkreis
             draw::arc(p, c, ring_r, 0.0, shown, thick, col);
-            p.text(c, Align2::CENTER_CENTER, fmt_clock(rem), black((side * 0.19).max(24.0)), col);
+            p.text(
+                c,
+                Align2::CENTER_CENTER,
+                fmt_clock(rem),
+                black((side * 0.19).max(24.0)),
+                col,
+            );
             if let Some(left) = self.ctl.session.pause_left() {
                 p.text(
                     c - vec2(0.0, side * 0.17),
@@ -282,14 +320,22 @@ impl FocusApp {
                 );
             }
             // flüssig nur, solange etwas animiert (Start, Alarm, Pause); sonst reichen 4 Bilder/s für die Sekunden
-            let animating = fade_t < 1.0 || (alert_t > 0.0 && alert_t < 1.0) || (pause_t > 0.0 && pause_t < 1.0);
+            let animating = fade_t < 1.0
+                || (alert_t > 0.0 && alert_t < 1.0)
+                || (pause_t > 0.0 && pause_t < 1.0);
             ctx.request_repaint_after(Duration::from_millis(if animating { 16 } else { 250 }));
         } else if busy {
             let ring_r = side / 2.0 - thick / 2.0;
             draw::ring(p, c, ring_r, thick, INK.gamma_multiply(0.18));
             let t = ui.input(|i| i.time) as f32;
             draw::arc(p, c, ring_r, (t * 1.1).fract(), 0.28, thick, INK);
-            p.text(c, Align2::CENTER_CENTER, "Kamera-Check …", bold((side * 0.065).max(14.0)), MUTE);
+            p.text(
+                c,
+                Align2::CENTER_CENTER,
+                "Kamera-Check …",
+                bold((side * 0.065).max(14.0)),
+                MUTE,
+            );
             ctx.request_repaint();
         } else {
             let scale = 1.0 - 0.035 * press_t;
@@ -300,14 +346,32 @@ impl FocusApp {
             p.circle_filled(c, ring_r, PAPER); // innen schwarz
             draw::ring(p, c, ring_r, thick, white); // dicker weißer Ring
             draw::play_triangle(p, c, s, white);
-            p.text(c + vec2(0.0, s * 0.26), Align2::CENTER_CENTER, fmt_minutes(self.minutes), bold((s * 0.07).max(14.0)), white);
+            p.text(
+                c + vec2(0.0, s * 0.26),
+                Align2::CENTER_CENTER,
+                fmt_minutes(self.minutes),
+                bold((s * 0.07).max(14.0)),
+                white,
+            );
             // Zeitplan aktiv: oben im Ring, bis wann; darunter, was gerade mit Grund frei ist
             if self.ctl.schedule_until().is_some() {
-                let mut t = format!("Zeitplan bis {}", crate::schedule::hhmm(self.ctl.settings.schedule_to));
+                let mut t = format!(
+                    "Zeitplan bis {}",
+                    crate::schedule::hhmm(self.ctl.settings.schedule_to)
+                );
                 if let Some((d, until)) = self.ctl.unlocked_sites().first() {
-                    t = format!("{d} frei · noch {}", fmt_clock(until - crate::session::now()));
+                    t = format!(
+                        "{d} frei · noch {}",
+                        fmt_clock(until - crate::session::now())
+                    );
                 }
-                p.text(c - vec2(0.0, s * 0.27), Align2::CENTER_CENTER, t, bold((s * 0.042).max(12.0)), MUTE);
+                p.text(
+                    c - vec2(0.0, s * 0.27),
+                    Align2::CENTER_CENTER,
+                    t,
+                    bold((s * 0.042).max(12.0)),
+                    MUTE,
+                );
             }
         }
     }
@@ -316,68 +380,112 @@ impl FocusApp {
 
     fn duration_bar(&mut self, ui: &mut Ui) {
         let w = ui.available_width();
-        ui.allocate_ui_with_layout(vec2(w, 56.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
-            let field_w = 170.0;
-            let total = 46.0 * 2.0 + field_w + 18.0 * 2.0;
-            ui.add_space(((w - total) / 2.0).max(0.0));
-            ui.spacing_mut().item_spacing.x = 18.0;
-            if widgets::step_button(ui, "−", self.minutes > MIN_MINUTES).on_hover_text("Kürzer (5 min)").clicked() {
-                self.set_minutes(step_minutes(self.minutes, false));
-            }
-            let id = Id::unique("time");
-            let editing = ui.memory(|m| m.has_focus(id));
-            let te = egui::TextEdit::singleline(&mut self.time_text)
-                .id(id)
-                .font(black(24.0))
-                .align(Align2::CENTER_CENTER)
-                .desired_width(field_w)
-                .char_limit(12)
-                .frame(egui::Frame::NONE)
-                .background_color(if editing { FIELD } else { Color32::TRANSPARENT })
-                .margin(egui::Margin::symmetric(10, 6));
-            let r = ui.add(te).on_hover_text("Anklicken und eigene Zeit tippen: 50, 1:15, 2h, 1h30. Enter übernimmt.");
-            // eigener weicher Rahmen um das Feld
-            let hover = ui.ctx().animate_bool_with_time(id.with("h"), r.hovered() || editing, 0.12);
-            let border = if editing { INK } else { mix(Color32::TRANSPARENT, LINE, hover) };
-            ui.painter().rect_stroke(r.rect.expand(2.0), CornerRadius::same(20), Stroke::new(2.0, border), egui::StrokeKind::Inside);
-            if r.gained_focus() {
-                self.time_editing = true;
-                // alles markieren, damit man direkt tippen kann
-                if let Some(mut st) = egui::TextEdit::load_state(ui.ctx(), id) {
-                    let all = egui::text::CCursorRange::two(egui::text::CCursor::new(0), egui::text::CCursor::new(self.time_text.chars().count()));
-                    st.cursor.set_char_range(Some(all));
-                    st.store(ui.ctx(), id);
+        ui.allocate_ui_with_layout(
+            vec2(w, 56.0),
+            egui::Layout::left_to_right(egui::Align::Center),
+            |ui| {
+                let field_w = 170.0;
+                let total = 46.0 * 2.0 + field_w + 18.0 * 2.0;
+                ui.add_space(((w - total) / 2.0).max(0.0));
+                ui.spacing_mut().item_spacing.x = 18.0;
+                if widgets::step_button(ui, "−", self.minutes > MIN_MINUTES)
+                    .on_hover_text("Kürzer (5 min)")
+                    .clicked()
+                {
+                    self.set_minutes(step_minutes(self.minutes, false));
                 }
-            }
-            if r.lost_focus() {
-                self.time_editing = false;
-                self.swallow_keys = true; // dieses Enter startet nicht den Fokus
-                let esc = ui.input(|i| i.key_pressed(Key::Escape));
-                if !esc {
-                    if let Some(m) = parse_minutes(&self.time_text) {
-                        self.minutes = m;
+                let id = Id::unique("time");
+                let editing = ui.memory(|m| m.has_focus(id));
+                let te = egui::TextEdit::singleline(&mut self.time_text)
+                    .id(id)
+                    .font(black(24.0))
+                    .align(Align2::CENTER_CENTER)
+                    .desired_width(field_w)
+                    .char_limit(12)
+                    .frame(egui::Frame::NONE)
+                    .background_color(if editing { FIELD } else { Color32::TRANSPARENT })
+                    .margin(egui::Margin::symmetric(10, 6));
+                let r = ui.add(te).on_hover_text(
+                    "Anklicken und eigene Zeit tippen: 50, 1:15, 2h, 1h30. Enter übernimmt.",
+                );
+                // eigener weicher Rahmen um das Feld
+                let hover =
+                    ui.ctx()
+                        .animate_bool_with_time(id.with("h"), r.hovered() || editing, 0.12);
+                let border = if editing {
+                    INK
+                } else {
+                    mix(Color32::TRANSPARENT, LINE, hover)
+                };
+                ui.painter().rect_stroke(
+                    r.rect.expand(2.0),
+                    CornerRadius::same(20),
+                    Stroke::new(2.0, border),
+                    egui::StrokeKind::Inside,
+                );
+                if r.gained_focus() {
+                    self.time_editing = true;
+                    // alles markieren, damit man direkt tippen kann
+                    if let Some(mut st) = egui::TextEdit::load_state(ui.ctx(), id) {
+                        let all = egui::text::CCursorRange::two(
+                            egui::text::CCursor::new(0),
+                            egui::text::CCursor::new(self.time_text.chars().count()),
+                        );
+                        st.cursor.set_char_range(Some(all));
+                        st.store(ui.ctx(), id);
                     }
                 }
-                self.time_text = fmt_minutes(self.minutes);
-            }
-            if editing {
-                let valid = parse_minutes(&self.time_text).is_some() || self.time_text.trim().is_empty();
-                if !valid {
-                    ui.painter().rect_stroke(r.rect.expand(2.0), CornerRadius::same(20), Stroke::new(2.0, RED), egui::StrokeKind::Inside);
+                if r.lost_focus() {
+                    self.time_editing = false;
+                    self.swallow_keys = true; // dieses Enter startet nicht den Fokus
+                    let esc = ui.input(|i| i.key_pressed(Key::Escape));
+                    if !esc {
+                        if let Some(m) = parse_minutes(&self.time_text) {
+                            self.minutes = m;
+                        }
+                    }
+                    self.time_text = fmt_minutes(self.minutes);
                 }
-            }
-            if widgets::step_button(ui, "+", self.minutes < MAX_MINUTES).on_hover_text("Länger (5 min)").clicked() {
-                self.set_minutes(step_minutes(self.minutes, true));
-            }
-        });
+                if editing {
+                    let valid = parse_minutes(&self.time_text).is_some()
+                        || self.time_text.trim().is_empty();
+                    if !valid {
+                        ui.painter().rect_stroke(
+                            r.rect.expand(2.0),
+                            CornerRadius::same(20),
+                            Stroke::new(2.0, RED),
+                            egui::StrokeKind::Inside,
+                        );
+                    }
+                }
+                if widgets::step_button(ui, "+", self.minutes < MAX_MINUTES)
+                    .on_hover_text("Länger (5 min)")
+                    .clicked()
+                {
+                    self.set_minutes(step_minutes(self.minutes, true));
+                }
+            },
+        );
         ui.add_space(6.0);
-        let chips_w: f32 = PRESETS.iter().map(|m| ui.painter().layout_no_wrap(fmt_chip(*m), bold(14.0), INK).size().x + 28.0).sum::<f32>()
+        let chips_w: f32 = PRESETS
+            .iter()
+            .map(|m| {
+                ui.painter()
+                    .layout_no_wrap(fmt_chip(*m), bold(14.0), INK)
+                    .size()
+                    .x
+                    + 28.0
+            })
+            .sum::<f32>()
             + 8.0 * (PRESETS.len() as f32 - 1.0);
         ui.horizontal(|ui| {
             ui.add_space(((w - chips_w) / 2.0).max(0.0));
             ui.spacing_mut().item_spacing.x = 8.0;
             for m in PRESETS {
-                if widgets::chip(ui, &fmt_chip(m), m == self.minutes).on_hover_text(format!("{} wählen", fmt_minutes(m))).clicked() {
+                if widgets::chip(ui, &fmt_chip(m), m == self.minutes)
+                    .on_hover_text(format!("{} wählen", fmt_minutes(m)))
+                    .clicked()
+                {
                     self.set_minutes(m);
                 }
             }
@@ -390,16 +498,27 @@ impl FocusApp {
         for n in std::mem::take(&mut self.ctl.notices) {
             match n {
                 Notice::Info(title, text) => {
-                    self.toasts.push_back(Toast { title, text, since: Instant::now() });
+                    self.toasts.push_back(Toast {
+                        title,
+                        text,
+                        since: Instant::now(),
+                    });
                     while self.toasts.len() > 3 {
                         self.toasts.pop_front();
                     }
                 }
                 Notice::Error(title, text) => {
                     // gleiche Meldung nicht stapeln
-                    let dup = self.dialogs.iter().any(|d| matches!(d, Dialog::Message { title: t, .. } if *t == title));
+                    let dup = self
+                        .dialogs
+                        .iter()
+                        .any(|d| matches!(d, Dialog::Message { title: t, .. } if *t == title));
                     if !dup {
-                        self.dialogs.push_back(Dialog::Message { title, text, error: true });
+                        self.dialogs.push_back(Dialog::Message {
+                            title,
+                            text,
+                            error: true,
+                        });
                     }
                 }
             }
@@ -407,7 +526,8 @@ impl FocusApp {
     }
 
     fn toasts_ui(&mut self, ctx: &egui::Context) {
-        self.toasts.retain(|t| t.since.elapsed() < Duration::from_secs(6));
+        self.toasts
+            .retain(|t| t.since.elapsed() < Duration::from_secs(6));
         if self.toasts.is_empty() {
             return;
         }
@@ -425,8 +545,16 @@ impl FocusApp {
                         .inner_margin(egui::Margin::symmetric(16, 10))
                         .show(ui, |ui| {
                             ui.set_max_width(420.0);
-                            ui.label(RichText::new(&t.title).font(bold(14.0)).color(PAPER.gamma_multiply(a)));
-                            ui.label(RichText::new(&t.text).font(regular(13.0)).color(PAPER.gamma_multiply(a)));
+                            ui.label(
+                                RichText::new(&t.title)
+                                    .font(bold(14.0))
+                                    .color(PAPER.gamma_multiply(a)),
+                            );
+                            ui.label(
+                                RichText::new(&t.text)
+                                    .font(regular(13.0))
+                                    .color(PAPER.gamma_multiply(a)),
+                            );
                         });
                     ui.add_space(6.0);
                 }
@@ -435,10 +563,14 @@ impl FocusApp {
     }
 
     fn dialog_ui(&mut self, ctx: &egui::Context) {
-        let Some(mut d) = self.dialogs.pop_front() else { return };
+        let Some(mut d) = self.dialogs.pop_front() else {
+            return;
+        };
         let https = self.https_state();
         let mut keep = true;
-        let modal = egui::Modal::new(Id::unique("dialog")).frame(dialogs::modal_frame()).backdrop_color(Color32::from_black_alpha(170));
+        let modal = egui::Modal::new(Id::unique("dialog"))
+            .frame(dialogs::modal_frame())
+            .backdrop_color(Color32::from_black_alpha(170));
         // Esc / Klick daneben = Abbrechen. Vorher abfragen: ein Textfeld würde Esc sonst schlucken.
         let esc = ctx.input(|i| i.key_pressed(Key::Escape));
         let resp = modal.show(ctx, |ui| match &mut d {
@@ -534,24 +666,67 @@ impl FocusApp {
                     keep = false;
                 }
             }
-            Dialog::Sound { sound, secs } => {
+            Dialog::Sound { sound, secs, clip } => {
+                // Ausschnitt des eigenen Tons wählen: eigene Ansicht im selben Fenster
+                if let Some(ed) = clip {
+                    match dialogs::clip_editor(ui, ed) {
+                        dialogs::ClipAction::None => {}
+                        dialogs::ClipAction::Preview => {
+                            if let (Some(src), true) = (ed.source(), self.ctl.violation_secs().is_none()) {
+                                match src.write_preview(ed.start, ed.len) {
+                                    Ok(p) => self.ctl.alarm.play_file(&p),
+                                    Err(e) => self.ctl.notices.push(Notice::Error("Vorschau".into(), e)),
+                                }
+                            }
+                        }
+                        dialogs::ClipAction::Cancel => {
+                            if self.ctl.violation_secs().is_none() {
+                                self.ctl.alarm.stop();
+                            }
+                            *clip = None;
+                        }
+                        dialogs::ClipAction::Save => {
+                            if let Some(src) = ed.source() {
+                                match src.save(ed.start, ed.len) {
+                                    Ok(()) => {
+                                        let st = &mut self.ctl.settings;
+                                        st.finish_custom_name = ed.name.clone();
+                                        st.finish_custom_start_ms = (ed.start * 1000.0) as u32;
+                                        st.finish_custom_len_ms = (ed.len * 1000.0) as u32;
+                                        st.finish_sound = crate::alarm::Sound::Eigen; // gleich als Fertig-Ton
+                                        self.ctl.save_settings();
+                                        *sound = crate::alarm::Sound::Eigen;
+                                        if self.ctl.violation_secs().is_none() {
+                                            self.ctl.alarm.play_sound(crate::alarm::Sound::Eigen, 0);
+                                        }
+                                        *clip = None;
+                                    }
+                                    Err(e) => self.ctl.notices.push(Notice::Error("Ton nicht übernommen".into(), e)),
+                                }
+                            }
+                        }
+                    }
+                } else {
                 let custom_name = self.ctl.settings.finish_custom_name.clone();
                 match dialogs::sound(ui, sound, secs, &custom_name) {
                     dialogs::SoundAction::None => {}
                     dialogs::SoundAction::PickFile => {
                         if let Some(path) = pick_audio_file() {
-                            match crate::alarm::import_custom(&path) {
-                                Ok(()) => {
-                                    self.ctl.settings.finish_custom_name =
-                                        path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-                                    self.ctl.save_settings();
-                                    *sound = crate::alarm::Sound::Eigen;
-                                    if self.ctl.violation_secs().is_none() {
-                                        self.ctl.alarm.play_sound(crate::alarm::Sound::Eigen, 0);
-                                    }
+                            match crate::alarm::keep_source(&path) {
+                                Ok(kept) => {
+                                    let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+                                    *clip = Some(dialogs::ClipEditor::open(kept, name, None, 20.0, ui.ctx()));
                                 }
                                 Err(e) => self.ctl.notices.push(Notice::Error("Ton nicht übernommen".into(), e)),
                             }
+                        }
+                    }
+                    dialogs::SoundAction::EditClip => {
+                        if let Some(p) = crate::alarm::source_path() {
+                            let st = &self.ctl.settings;
+                            let len = if st.finish_custom_len_ms > 0 { st.finish_custom_len_ms as f32 / 1000.0 } else { 20.0 };
+                            let start = (st.finish_custom_len_ms > 0).then(|| st.finish_custom_start_ms as f32 / 1000.0);
+                            *clip = Some(dialogs::ClipEditor::open(p, st.finish_custom_name.clone(), start, len, ui.ctx()));
                         }
                     }
                     dialogs::SoundAction::Preview(s) => {
@@ -571,6 +746,7 @@ impl FocusApp {
                         }
                         keep = false;
                     }
+                }
                 }
             }
             Dialog::Stats(o) => {
@@ -606,7 +782,10 @@ impl FocusApp {
         }
         if keep {
             // Ein neu gestellter Dialog (z.B. https-Frage aus dem Seiten-Dialog) kommt nach vorn
-            if matches!(self.dialogs.back(), Some(Dialog::HttpsConsent { then_start: None })) {
+            if matches!(
+                self.dialogs.back(),
+                Some(Dialog::HttpsConsent { then_start: None })
+            ) {
                 let consent = self.dialogs.pop_back().unwrap();
                 self.dialogs.push_front(d);
                 self.dialogs.push_front(consent);
@@ -703,7 +882,10 @@ impl FocusApp {
         } else if self.ctl.starting() {
             "Kamera-Check …".to_string()
         } else if self.ctl.schedule_until().is_some() {
-            format!("Zeitplan bis {}", crate::schedule::hhmm(self.ctl.settings.schedule_to))
+            format!(
+                "Zeitplan bis {}",
+                crate::schedule::hhmm(self.ctl.settings.schedule_to)
+            )
         } else {
             "Bereit".to_string()
         };
@@ -719,16 +901,32 @@ impl FocusApp {
             Item::Header(format!(
                 "Focus Guard {ver} · {} · {}",
                 prof.name(),
-                if cfg!(target_os = "macos") { status.split(" · noch").next().unwrap_or(&status) } else { &status }
+                if cfg!(target_os = "macos") {
+                    status.split(" · noch").next().unwrap_or(&status)
+                } else {
+                    &status
+                }
             )),
             Item::Sep,
             Item::Action(T_SHOW, "Fenster öffnen".into(), true),
         ];
         if self.ctl.active() {
-            let t = if self.ctl.paused() { format!("Weiter {}", prof.verb()) } else { "Pause (Klo, Wasser holen)".to_string() };
+            let t = if self.ctl.paused() {
+                format!("Weiter {}", prof.verb())
+            } else {
+                "Pause (Klo, Wasser holen)".to_string()
+            };
             items.push(Item::Action(T_PAUSE, t, true));
         } else {
-            items.push(Item::Action(T_START, format!("{} starten ({})", prof.focus_name(), fmt_minutes(self.minutes)), !self.ctl.starting()));
+            items.push(Item::Action(
+                T_START,
+                format!(
+                    "{} starten ({})",
+                    prof.focus_name(),
+                    fmt_minutes(self.minutes)
+                ),
+                !self.ctl.starting(),
+            ));
             let other = match prof {
                 crate::config::Profile::Lernen => "Zum Schneidefokus wechseln",
                 crate::config::Profile::Schneiden => "Zum Lernfokus wechseln",
@@ -737,17 +935,45 @@ impl FocusApp {
         }
         let cam_on = self.ctl.settings.camera_on;
         items.push(if cam_on && self.ctl.camera_live() {
-            Item::Action(T_CAMERA, "✓ Handy-Erkennung (aus erst nach dem Fokus)".into(), false)
+            Item::Action(
+                T_CAMERA,
+                "✓ Handy-Erkennung (aus erst nach dem Fokus)".into(),
+                false,
+            )
         } else {
-            Item::Action(T_CAMERA, if cam_on { "✓ Handy-Erkennung (Kamera)".into() } else { "Handy-Erkennung (Kamera)".into() }, true)
+            Item::Action(
+                T_CAMERA,
+                if cam_on {
+                    "✓ Handy-Erkennung (Kamera)".into()
+                } else {
+                    "Handy-Erkennung (Kamera)".into()
+                },
+                true,
+            )
         });
         if crate::clock::supported() {
             let on = self.ctl.settings.hide_clock;
-            items.push(Item::Action(T_CLOCK, if on { "✓ Uhr im Fokus ausblenden".into() } else { "Uhr im Fokus ausblenden".into() }, true));
+            items.push(Item::Action(
+                T_CLOCK,
+                if on {
+                    "✓ Uhr im Fokus ausblenden".into()
+                } else {
+                    "Uhr im Fokus ausblenden".into()
+                },
+                true,
+            ));
         }
         items.push(Item::Action(T_STATS, "Statistik …".into(), true));
-        items.push(Item::Action(T_SOUND, format!("Fertig-Ton: {} …", self.ctl.settings.finish_sound.name()), true));
-        items.push(Item::Action(T_SITES, "Gesperrte Seiten & Apps …".into(), true));
+        items.push(Item::Action(
+            T_SOUND,
+            format!("Fertig-Ton: {} …", self.ctl.settings.finish_sound.name()),
+            true,
+        ));
+        items.push(Item::Action(
+            T_SITES,
+            "Gesperrte Seiten & Apps …".into(),
+            true,
+        ));
         items.push(Item::Sep);
         items.push(match &available {
             Some(v) => Item::Action(T_UPDATE, format!("Update auf {v} installieren"), true),
@@ -755,13 +981,21 @@ impl FocusApp {
         });
         items.push(Item::Action(
             T_AUTOSTART,
-            if self.ctl.settings.autostart { "✓ Mit dem Computer starten".into() } else { "Mit dem Computer starten".into() },
+            if self.ctl.settings.autostart {
+                "✓ Mit dem Computer starten".into()
+            } else {
+                "Mit dem Computer starten".into()
+            },
             true,
         ));
         items.push(Item::Sep);
         // Mac hat kein "Apps & Features": Deinstallieren direkt hier
         #[cfg(target_os = "macos")]
-        items.push(Item::Action(T_UNINSTALL, "Focus Guard deinstallieren …".into(), !busy));
+        items.push(Item::Action(
+            T_UNINSTALL,
+            "Focus Guard deinstallieren …".into(),
+            !busy,
+        ));
         items.push(if busy {
             Item::Action(T_QUIT, "Beenden geht erst nach dem Fokus".into(), false)
         } else {
@@ -911,9 +1145,21 @@ impl FocusApp {
         let font = bold(14.0);
         let mut widths: Vec<f32> = Profile::ALL
             .iter()
-            .map(|p| ui.painter().layout_no_wrap(p.name().to_string(), font.clone(), INK).size().x + 28.0)
+            .map(|p| {
+                ui.painter()
+                    .layout_no_wrap(p.name().to_string(), font.clone(), INK)
+                    .size()
+                    .x
+                    + 28.0
+            })
             .collect();
-        widths.push(ui.painter().layout_no_wrap("Mega".to_string(), font.clone(), INK).size().x + 28.0);
+        widths.push(
+            ui.painter()
+                .layout_no_wrap("Mega".to_string(), font.clone(), INK)
+                .size()
+                .x
+                + 28.0,
+        );
         let gap = 8.0;
         let total: f32 = widths.iter().sum::<f32>() + gap * (widths.len() - 1) as f32 + 8.0;
         let w = ui.available_width();
@@ -942,29 +1188,45 @@ impl FocusApp {
 
     /// Mega-Fokus: Start-Knöpfe der erlaubten Apps, WLAN und Bluetooth. Die einzigen Wege aus diesem "System".
     fn mega_bar(&mut self, ui: &mut Ui) {
-        let launchers = crate::mega::launchers(self.ctl.settings.mega_list(self.ctl.settings.profile));
+        let launchers =
+            crate::mega::launchers(self.ctl.settings.mega_list(self.ctl.settings.profile));
         let font = bold(14.0);
         let mut labels: Vec<String> = launchers.iter().map(|l| l.label.clone()).collect();
         labels.push("WLAN".into());
         labels.push("Bluetooth".into());
         let gap = 8.0;
-        let total: f32 = labels.iter().map(|t| ui.painter().layout_no_wrap(t.clone(), font.clone(), INK).size().x + 28.0).sum::<f32>()
+        let total: f32 = labels
+            .iter()
+            .map(|t| {
+                ui.painter()
+                    .layout_no_wrap(t.clone(), font.clone(), INK)
+                    .size()
+                    .x
+                    + 28.0
+            })
+            .sum::<f32>()
             + gap * (labels.len().saturating_sub(1)) as f32;
         let w = ui.available_width();
         let mut clicked: Option<usize> = None;
-        ui.allocate_ui_with_layout(vec2(w, 32.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
-            ui.add_space(((w - total) / 2.0).max(0.0));
-            ui.spacing_mut().item_spacing.x = gap;
-            for (i, t) in labels.iter().enumerate() {
-                if widgets::chip(ui, t, false).clicked() {
-                    clicked = Some(i);
+        ui.allocate_ui_with_layout(
+            vec2(w, 32.0),
+            egui::Layout::left_to_right(egui::Align::Center),
+            |ui| {
+                ui.add_space(((w - total) / 2.0).max(0.0));
+                ui.spacing_mut().item_spacing.x = gap;
+                for (i, t) in labels.iter().enumerate() {
+                    if widgets::chip(ui, t, false).clicked() {
+                        clicked = Some(i);
+                    }
                 }
-            }
-        });
+            },
+        );
         match clicked {
             Some(i) if i < launchers.len() => {
                 if let Err(e) = crate::mega::launch(&launchers[i]) {
-                    self.ctl.notices.push(Notice::Error("Nicht gestartet".into(), e));
+                    self.ctl
+                        .notices
+                        .push(Notice::Error("Nicht gestartet".into(), e));
                 }
             }
             Some(i) => crate::mega::open_network(i > launchers.len()),
@@ -1003,9 +1265,17 @@ impl FocusApp {
 
     pub fn open_camera(&mut self) {
         self.camera_names = crate::camera::camera_names();
-        let sel = self.ctl.settings.camera_index.min(self.camera_names.len().saturating_sub(1) as u32);
+        let sel = self
+            .ctl
+            .settings
+            .camera_index
+            .min(self.camera_names.len().saturating_sub(1) as u32);
         let on = self.ctl.settings.camera_on;
-        self.dialogs.push_back(Dialog::Camera { names: self.camera_names.clone(), sel, on });
+        self.dialogs.push_back(Dialog::Camera {
+            names: self.camera_names.clone(),
+            sel,
+            on,
+        });
     }
 
     /// Chip oben links: welche Kamera aufpasst (oder "aus"). Klick = wählen / an-aus (nicht während des Fokus).
@@ -1019,16 +1289,27 @@ impl FocusApp {
             "Kamera: keine gefunden".to_string()
         } else {
             let idx = self.ctl.settings.camera_index as usize;
-            let name = self.camera_names.get(idx).cloned().unwrap_or_else(|| format!("Kamera {}", idx + 1));
-            let short: String = if name.chars().count() > 22 { name.chars().take(21).collect::<String>() + "…" } else { name };
+            let name = self
+                .camera_names
+                .get(idx)
+                .cloned()
+                .unwrap_or_else(|| format!("Kamera {}", idx + 1));
+            let short: String = if name.chars().count() > 22 {
+                name.chars().take(21).collect::<String>() + "…"
+            } else {
+                name
+            };
             format!("Kamera: {short}")
         };
         let mut open = false;
-        egui::Area::new(Id::unique("fg-camera")).anchor(egui::Align2::LEFT_TOP, egui::vec2(16.0, 16.0)).show(ctx, |ui| {
-            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
-            let r = widgets::chip(ui, &label, false).on_hover_text("Klicken: Handy-Erkennung an/aus, Kamera wählen");
-            open = r.clicked();
-        });
+        egui::Area::new(Id::unique("fg-camera"))
+            .anchor(egui::Align2::LEFT_TOP, egui::vec2(16.0, 16.0))
+            .show(ctx, |ui| {
+                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+                let r = widgets::chip(ui, &label, false)
+                    .on_hover_text("Klicken: Handy-Erkennung an/aus, Kamera wählen");
+                open = r.clicked();
+            });
         if open && self.dialogs.is_empty() {
             self.open_camera();
         }
@@ -1038,20 +1319,37 @@ impl FocusApp {
         let p = self.ctl.settings.profile;
         let mut picker = dialogs::AppPicker::new(self.ctl.settings.mega_list(p));
         picker.open = !self.ctl.active(); // gleich die gefundenen Programme zeigen
-        self.dialogs.push_back(Dialog::MegaApps(dialogs::MegaApps { profile: p, picker, readonly: self.ctl.active() }));
+        self.dialogs.push_back(Dialog::MegaApps(dialogs::MegaApps {
+            profile: p,
+            picker,
+            readonly: self.ctl.active(),
+        }));
     }
 
     pub fn open_sound(&mut self) {
-        let (sound, secs) = (self.ctl.settings.finish_sound, self.ctl.settings.finish_secs);
-        self.dialogs.push_back(Dialog::Sound { sound, secs });
+        let (sound, secs) = (
+            self.ctl.settings.finish_sound,
+            self.ctl.settings.finish_secs,
+        );
+        self.dialogs.push_back(Dialog::Sound {
+            sound,
+            secs,
+            clip: None,
+        });
     }
 
     pub fn open_stats(&mut self) {
-        let o = self.ctl.session.stats.data.overview(crate::session::now(), crate::stats::local_offset());
+        let o = self
+            .ctl
+            .session
+            .stats
+            .data
+            .overview(crate::session::now(), crate::stats::local_offset());
         self.dialogs.push_back(Dialog::Stats(Box::new(o)));
     }
     pub fn open_emergency(&mut self) {
-        self.dialogs.push_back(Dialog::Emergency(Emergency::new(10)));
+        self.dialogs
+            .push_back(Dialog::Emergency(Emergency::new(10)));
     }
     pub fn close_dialogs(&mut self) {
         self.dialogs.clear();
@@ -1137,7 +1435,8 @@ impl FocusApp {
                         );
                     }
                 }
-            } else if (self.ctl.active() || self.ctl.starting()) && !self.updating && !self.quitting {
+            } else if (self.ctl.active() || self.ctl.starting()) && !self.updating && !self.quitting
+            {
                 ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
                 ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
                 self.ctl.notices.push(Notice::Info(
@@ -1153,107 +1452,153 @@ impl FocusApp {
     /// Ein Frame Oberfläche.
     pub fn draw(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
-        egui::CentralPanel::default().frame(egui::Frame::new().fill(PAPER).inner_margin(egui::Margin::same(24))).show(ui, |ui| {
-            let full = ui.available_rect_before_wrap();
-            // fester unterer Bereich: der Ring springt beim Wechsel Leerlauf <-> Fokus nicht
-            let dock_h = 238.0;
-            let ring_area = Rect::from_min_max(full.min, pos2(full.max.x, full.max.y - dock_h));
-            let dock = Rect::from_min_max(pos2(full.min.x, full.max.y - dock_h + 8.0), full.max);
-            self.play_button(ui, ring_area);
-            let mut dock_ui = ui.new_child(egui::UiBuilder::new().max_rect(dock).layout(egui::Layout::top_down(egui::Align::Center)));
-            if self.ctl.active() {
-                let paused = self.ctl.paused();
-                let label = if paused { "Weiter lernen" } else { "Pause" };
-                let space = !ctx.memory(|m| m.focused().is_some()) && ui.input(|i| i.key_pressed(Key::Space));
-                if (widgets::solid_button(&mut dock_ui, label, true).clicked() || space) && self.dialogs.is_empty() {
-                    if paused {
-                        self.ctl.resume();
-                    } else {
-                        self.ctl.pause();
-                    }
-                }
-                dock_ui.add_space(4.0);
-                dock_ui.label(
-                    RichText::new(if paused {
-                        "Seiten und Apps bleiben gesperrt, Kamera ist aus."
-                    } else {
-                        "Klo, Wasser holen: Timer anhalten (max. 15 Min.)"
-                    })
-                    .font(bold(13.0))
-                    .color(MUTE),
+        egui::CentralPanel::default()
+            .frame(
+                egui::Frame::new()
+                    .fill(PAPER)
+                    .inner_margin(egui::Margin::same(24)),
+            )
+            .show(ui, |ui| {
+                let full = ui.available_rect_before_wrap();
+                // fester unterer Bereich: der Ring springt beim Wechsel Leerlauf <-> Fokus nicht
+                let dock_h = 238.0;
+                let ring_area = Rect::from_min_max(full.min, pos2(full.max.x, full.max.y - dock_h));
+                let dock =
+                    Rect::from_min_max(pos2(full.min.x, full.max.y - dock_h + 8.0), full.max);
+                self.play_button(ui, ring_area);
+                let mut dock_ui = ui.new_child(
+                    egui::UiBuilder::new()
+                        .max_rect(dock)
+                        .layout(egui::Layout::top_down(egui::Align::Center)),
                 );
-                if self.ctl.mega() {
-                    dock_ui.add_space(10.0);
-                    self.mega_bar(&mut dock_ui);
-                }
-                dock_ui.add_space(14.0);
-                if widgets::link(&mut dock_ui, "Notausstieg", true).clicked() && self.dialogs.is_empty() {
-                    let mins = (self.ctl.session.remaining() / 60.0).ceil() as u32;
-                    self.dialogs.push_back(Dialog::Emergency(Emergency::new(mins.max(1))));
-                }
-            } else if !self.ctl.starting() {
-                self.profile_switch(&mut dock_ui);
-                dock_ui.add_space(6.0);
-                self.duration_bar(&mut dock_ui);
-                dock_ui.add_space(4.0);
-                let (n, a) = (self.ctl.settings.sites().len(), self.ctl.settings.apps().len());
-                let label = if a > 0 { format!("Gesperrt: {n} Seiten, {a} Apps") } else { format!("Gesperrte Seiten ({n})") };
-                if widgets::link(&mut dock_ui, &label, false).clicked() && self.dialogs.is_empty() {
-                    self.open_sites();
-                }
-                dock_ui.add_space(2.0);
-                // Eine Zeile: Statistik · Fertig-Ton (· Mega-Apps), mittig. Untereinander passte es nicht ins Fenster.
-                let mut items: Vec<(&str, u8)> = vec![("Statistik", 0), ("Fertig-Ton", 1)];
-                if self.ctl.settings.mega {
-                    items.push(("Mega-Apps", 2));
-                }
-                let gap = 22.0;
-                let total: f32 = items
-                    .iter()
-                    .map(|(t, _)| dock_ui.painter().layout_no_wrap(t.to_string(), bold(15.0), INK).size().x)
-                    .sum::<f32>()
-                    + gap * (items.len() - 1) as f32;
-                let w = dock_ui.available_width();
-                let mut clicked = None;
-                dock_ui.allocate_ui_with_layout(vec2(w, 22.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                    ui.add_space(((w - total) / 2.0).max(0.0));
-                    ui.spacing_mut().item_spacing.x = gap;
-                    for (t, k) in &items {
-                        let r = widgets::link(ui, t, false);
-                        let r = if *k == 2 { r.on_hover_text("Welche Apps im Mega-Fokus laufen dürfen") } else { r };
-                        if r.clicked() {
-                            clicked = Some(*k);
+                if self.ctl.active() {
+                    let paused = self.ctl.paused();
+                    let label = if paused { "Weiter lernen" } else { "Pause" };
+                    let space = !ctx.memory(|m| m.focused().is_some())
+                        && ui.input(|i| i.key_pressed(Key::Space));
+                    if (widgets::solid_button(&mut dock_ui, label, true).clicked() || space)
+                        && self.dialogs.is_empty()
+                    {
+                        if paused {
+                            self.ctl.resume();
+                        } else {
+                            self.ctl.pause();
                         }
                     }
-                });
-                if self.dialogs.is_empty() {
-                    match clicked {
-                        Some(0) => self.open_stats(),
-                        Some(1) => self.open_sound(),
-                        Some(2) => self.open_mega_apps(),
-                        _ => {}
+                    dock_ui.add_space(4.0);
+                    dock_ui.label(
+                        RichText::new(if paused {
+                            "Seiten und Apps bleiben gesperrt, Kamera ist aus."
+                        } else {
+                            "Klo, Wasser holen: Timer anhalten (max. 15 Min.)"
+                        })
+                        .font(bold(13.0))
+                        .color(MUTE),
+                    );
+                    if self.ctl.mega() {
+                        dock_ui.add_space(10.0);
+                        self.mega_bar(&mut dock_ui);
+                    }
+                    dock_ui.add_space(14.0);
+                    if widgets::link(&mut dock_ui, "Notausstieg", true).clicked()
+                        && self.dialogs.is_empty()
+                    {
+                        let mins = (self.ctl.session.remaining() / 60.0).ceil() as u32;
+                        self.dialogs
+                            .push_back(Dialog::Emergency(Emergency::new(mins.max(1))));
+                    }
+                } else if !self.ctl.starting() {
+                    self.profile_switch(&mut dock_ui);
+                    dock_ui.add_space(6.0);
+                    self.duration_bar(&mut dock_ui);
+                    dock_ui.add_space(4.0);
+                    let (n, a) = (
+                        self.ctl.settings.sites().len(),
+                        self.ctl.settings.apps().len(),
+                    );
+                    let label = if a > 0 {
+                        format!("Gesperrt: {n} Seiten, {a} Apps")
+                    } else {
+                        format!("Gesperrte Seiten ({n})")
+                    };
+                    if widgets::link(&mut dock_ui, &label, false).clicked()
+                        && self.dialogs.is_empty()
+                    {
+                        self.open_sites();
+                    }
+                    dock_ui.add_space(2.0);
+                    // Eine Zeile: Statistik · Fertig-Ton (· Mega-Apps), mittig. Untereinander passte es nicht ins Fenster.
+                    let mut items: Vec<(&str, u8)> = vec![("Statistik", 0), ("Fertig-Ton", 1)];
+                    if self.ctl.settings.mega {
+                        items.push(("Mega-Apps", 2));
+                    }
+                    let gap = 22.0;
+                    let total: f32 = items
+                        .iter()
+                        .map(|(t, _)| {
+                            dock_ui
+                                .painter()
+                                .layout_no_wrap(t.to_string(), bold(15.0), INK)
+                                .size()
+                                .x
+                        })
+                        .sum::<f32>()
+                        + gap * (items.len() - 1) as f32;
+                    let w = dock_ui.available_width();
+                    let mut clicked = None;
+                    dock_ui.allocate_ui_with_layout(
+                        vec2(w, 22.0),
+                        egui::Layout::left_to_right(egui::Align::Center),
+                        |ui| {
+                            ui.add_space(((w - total) / 2.0).max(0.0));
+                            ui.spacing_mut().item_spacing.x = gap;
+                            for (t, k) in &items {
+                                let r = widgets::link(ui, t, false);
+                                let r = if *k == 2 {
+                                    r.on_hover_text("Welche Apps im Mega-Fokus laufen dürfen")
+                                } else {
+                                    r
+                                };
+                                if r.clicked() {
+                                    clicked = Some(*k);
+                                }
+                            }
+                        },
+                    );
+                    if self.dialogs.is_empty() {
+                        match clicked {
+                            Some(0) => self.open_stats(),
+                            Some(1) => self.open_sound(),
+                            Some(2) => self.open_mega_apps(),
+                            _ => {}
+                        }
                     }
                 }
-            }
-            // Tastatur: Enter/Leertaste startet, Pfeile ändern die Dauer (nicht beim Tippen)
-            let typing = ctx.memory(|m| m.focused().is_some()) || std::mem::take(&mut self.swallow_keys);
-            if !typing && self.dialogs.is_empty() && !self.ctl.active() && !self.ctl.starting() {
-                let (enter, up, down) = ui.input(|i| {
-                    (
-                        i.key_pressed(Key::Enter) || i.key_pressed(Key::Space),
-                        i.key_pressed(Key::ArrowUp) || i.key_pressed(Key::ArrowRight) || i.key_pressed(Key::Plus),
-                        i.key_pressed(Key::ArrowDown) || i.key_pressed(Key::ArrowLeft) || i.key_pressed(Key::Minus),
-                    )
-                });
-                if enter {
-                    self.play();
-                } else if up {
-                    self.set_minutes(step_minutes(self.minutes, true));
-                } else if down {
-                    self.set_minutes(step_minutes(self.minutes, false));
+                // Tastatur: Enter/Leertaste startet, Pfeile ändern die Dauer (nicht beim Tippen)
+                let typing =
+                    ctx.memory(|m| m.focused().is_some()) || std::mem::take(&mut self.swallow_keys);
+                if !typing && self.dialogs.is_empty() && !self.ctl.active() && !self.ctl.starting()
+                {
+                    let (enter, up, down) = ui.input(|i| {
+                        (
+                            i.key_pressed(Key::Enter) || i.key_pressed(Key::Space),
+                            i.key_pressed(Key::ArrowUp)
+                                || i.key_pressed(Key::ArrowRight)
+                                || i.key_pressed(Key::Plus),
+                            i.key_pressed(Key::ArrowDown)
+                                || i.key_pressed(Key::ArrowLeft)
+                                || i.key_pressed(Key::Minus),
+                        )
+                    });
+                    if enter {
+                        self.play();
+                    } else if up {
+                        self.set_minutes(step_minutes(self.minutes, true));
+                    } else if down {
+                        self.set_minutes(step_minutes(self.minutes, false));
+                    }
                 }
-            }
-        });
+            });
         self.update_ui(&ctx);
         self.camera_ui(&ctx);
         self.app_blocked_ui(&ctx);
@@ -1265,7 +1610,9 @@ impl FocusApp {
 
     /// "Ätsch"-Fenster, wenn eine gesperrte App geöffnet wurde: 5 s, immer im Vordergrund, mittig.
     fn app_blocked_ui(&mut self, ctx: &egui::Context) {
-        let Some((app, since)) = self.ctl.app_blocked.clone() else { return };
+        let Some((app, since)) = self.ctl.app_blocked.clone() else {
+            return;
+        };
         if !self.ctl.active() || since.elapsed() > Duration::from_secs(5) {
             self.ctl.app_blocked = None;
             return;
@@ -1279,24 +1626,49 @@ impl FocusApp {
             .with_window_level(egui::WindowLevel::AlwaysOnTop)
             .with_taskbar(false);
         if let Some(m) = ctx.input(|i| i.viewport().monitor_size) {
-            vb = vb.with_position(pos2(((m.x - size.x) / 2.0).max(0.0), ((m.y - size.y) / 2.0).max(0.0)));
+            vb = vb.with_position(pos2(
+                ((m.x - size.x) / 2.0).max(0.0),
+                ((m.y - size.y) / 2.0).max(0.0),
+            ));
         }
         let mins = (self.ctl.session.remaining() / 60.0).ceil() as u32;
         let mut close = false;
-        ctx.show_viewport_immediate(egui::ViewportId::from_hash_of("app-blocked"), vb, |ui, _| {
-            let ctx = ui.ctx().clone();
-            egui::CentralPanel::default().frame(egui::Frame::new().fill(PAPER).inner_margin(egui::Margin::symmetric(48, 40))).show(ui, |ui| {
-                ui.label(RichText::new("ÄTSCH!").font(black(96.0)).color(RED));
-                ui.add_space(4.0);
-                ui.label(RichText::new(format!("{app} ist gesperrt.")).font(black(30.0)).color(INK));
-                ui.label(RichText::new(format!("Du musst noch {}. Noch {} im Fokus.", self.ctl.settings.profile.verb(), fmt_minutes(mins.max(1)))).font(bold(18.0)).color(MUTE));
-                ui.add_space(24.0);
-                if widgets::solid_button(ui, "Okay, weiter lernen", true).clicked() {
-                    close = true;
-                }
-            });
-            ctx.request_repaint_after(Duration::from_millis(250));
-        });
+        ctx.show_viewport_immediate(
+            egui::ViewportId::from_hash_of("app-blocked"),
+            vb,
+            |ui, _| {
+                let ctx = ui.ctx().clone();
+                egui::CentralPanel::default()
+                    .frame(
+                        egui::Frame::new()
+                            .fill(PAPER)
+                            .inner_margin(egui::Margin::symmetric(48, 40)),
+                    )
+                    .show(ui, |ui| {
+                        ui.label(RichText::new("ÄTSCH!").font(black(96.0)).color(RED));
+                        ui.add_space(4.0);
+                        ui.label(
+                            RichText::new(format!("{app} ist gesperrt."))
+                                .font(black(30.0))
+                                .color(INK),
+                        );
+                        ui.label(
+                            RichText::new(format!(
+                                "Du musst noch {}. Noch {} im Fokus.",
+                                self.ctl.settings.profile.verb(),
+                                fmt_minutes(mins.max(1))
+                            ))
+                            .font(bold(18.0))
+                            .color(MUTE),
+                        );
+                        ui.add_space(24.0);
+                        if widgets::solid_button(ui, "Okay, weiter lernen", true).clicked() {
+                            close = true;
+                        }
+                    });
+                ctx.request_repaint_after(Duration::from_millis(250));
+            },
+        );
         if close {
             self.ctl.app_blocked = None;
         }
@@ -1304,10 +1676,14 @@ impl FocusApp {
 
     /// Fokus vorbei: eigenes Fenster im Vordergrund, bleibt bis zum Klick. Taskleiste blinkt.
     fn finished_ui(&mut self, ctx: &egui::Context) {
-        let Some((title, text)) = self.ctl.finished.clone() else { return };
+        let Some((title, text)) = self.ctl.finished.clone() else {
+            return;
+        };
         if !self.finished_shown {
             self.finished_shown = true;
-            ctx.send_viewport_cmd(egui::ViewportCommand::RequestUserAttention(egui::UserAttentionType::Informational));
+            ctx.send_viewport_cmd(egui::ViewportCommand::RequestUserAttention(
+                egui::UserAttentionType::Informational,
+            ));
             #[cfg(target_os = "macos")]
             self.show_window(ctx); // Fertig steht im Hauptfenster: nach vorne holen
         }
@@ -1323,16 +1699,25 @@ impl FocusApp {
                 .show(ctx, |ui| {
                     ui.painter().rect_filled(screen, CornerRadius::ZERO, PAPER);
                     let inner = screen.shrink2(vec2(48.0, 40.0));
-                    ui.scope_builder(egui::UiBuilder::new().max_rect(inner).layout(egui::Layout::top_down(egui::Align::Min)), |ui| {
-                        ui.add_space((inner.height() * 0.25).max(0.0));
-                        ui.label(RichText::new(&title).font(black(96.0)).color(INK));
-                        ui.add_space(6.0);
-                        ui.label(RichText::new(&text).font(bold(19.0)).color(MUTE));
-                        ui.add_space(24.0);
-                        if widgets::solid_button(ui, "Nice", true).clicked() || ui.input(|i| i.key_pressed(Key::Enter) || i.key_pressed(Key::Escape)) {
-                            close = true;
-                        }
-                    });
+                    ui.scope_builder(
+                        egui::UiBuilder::new()
+                            .max_rect(inner)
+                            .layout(egui::Layout::top_down(egui::Align::Min)),
+                        |ui| {
+                            ui.add_space((inner.height() * 0.25).max(0.0));
+                            ui.label(RichText::new(&title).font(black(96.0)).color(INK));
+                            ui.add_space(6.0);
+                            ui.label(RichText::new(&text).font(bold(19.0)).color(MUTE));
+                            ui.add_space(24.0);
+                            if widgets::solid_button(ui, "Nice", true).clicked()
+                                || ui.input(|i| {
+                                    i.key_pressed(Key::Enter) || i.key_pressed(Key::Escape)
+                                })
+                            {
+                                close = true;
+                            }
+                        },
+                    );
                 });
             if close {
                 self.ctl.finished = None;
@@ -1352,19 +1737,30 @@ impl FocusApp {
             .with_resizable(false)
             .with_window_level(egui::WindowLevel::AlwaysOnTop);
         if let Some(m) = ctx.input(|i| i.viewport().monitor_size) {
-            vb = vb.with_position(pos2(((m.x - size.x) / 2.0).max(0.0), ((m.y - size.y) / 2.0).max(0.0)));
+            vb = vb.with_position(pos2(
+                ((m.x - size.x) / 2.0).max(0.0),
+                ((m.y - size.y) / 2.0).max(0.0),
+            ));
         }
         let mut close = false;
         ctx.show_viewport_immediate(egui::ViewportId::from_hash_of("finished"), vb, |ui, _| {
-            egui::CentralPanel::default().frame(egui::Frame::new().fill(PAPER).inner_margin(egui::Margin::symmetric(48, 40))).show(ui, |ui| {
-                ui.label(RichText::new(&title).font(black(96.0)).color(INK));
-                ui.add_space(6.0);
-                ui.label(RichText::new(&text).font(bold(19.0)).color(MUTE));
-                ui.add_space(24.0);
-                if widgets::solid_button(ui, "Nice", true).clicked() || ui.input(|i| i.key_pressed(Key::Enter) || i.key_pressed(Key::Escape)) {
-                    close = true;
-                }
-            });
+            egui::CentralPanel::default()
+                .frame(
+                    egui::Frame::new()
+                        .fill(PAPER)
+                        .inner_margin(egui::Margin::symmetric(48, 40)),
+                )
+                .show(ui, |ui| {
+                    ui.label(RichText::new(&title).font(black(96.0)).color(INK));
+                    ui.add_space(6.0);
+                    ui.label(RichText::new(&text).font(bold(19.0)).color(MUTE));
+                    ui.add_space(24.0);
+                    if widgets::solid_button(ui, "Nice", true).clicked()
+                        || ui.input(|i| i.key_pressed(Key::Enter) || i.key_pressed(Key::Escape))
+                    {
+                        close = true;
+                    }
+                });
         });
         if close {
             self.ctl.finished = None;
@@ -1378,7 +1774,11 @@ impl FocusApp {
     /// Update-Knopf oben rechts, nur außerhalb des Fokus.
     fn update_ui(&mut self, ctx: &egui::Context) {
         use crate::update::State;
-        let state = self.update.lock().unwrap_or_else(|p| p.into_inner()).clone();
+        let state = self
+            .update
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .clone();
         if let State::Ready(exe) = &state {
             // Neue Version starten, diese beenden. --updated: wartet, bis diese Instanz ihre Sperre freigibt
             // Läuft ein Fokus, übernimmt die neue Version ihn nahtlos: session.json + Hosts-Sperre bleiben bestehen.
@@ -1388,52 +1788,78 @@ impl FocusApp {
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                 }
                 Err(e) => {
-                    self.ctl.notices.push(Notice::Error("Update".into(), format!("Neustart fehlgeschlagen: {e}. Bitte Focus Guard neu öffnen.")));
+                    self.ctl.notices.push(Notice::Error(
+                        "Update".into(),
+                        format!("Neustart fehlgeschlagen: {e}. Bitte Focus Guard neu öffnen."),
+                    ));
                 }
             }
             *self.update.lock().unwrap_or_else(|p| p.into_inner()) = State::Idle;
             return;
         }
         if let State::Failed(e) = &state {
-            self.ctl.notices.push(Notice::Error("Update fehlgeschlagen".into(), e.clone()));
+            self.ctl
+                .notices
+                .push(Notice::Error("Update fehlgeschlagen".into(), e.clone()));
             *self.update.lock().unwrap_or_else(|p| p.into_inner()) = State::Idle;
             return;
         }
         let ver = crate::update::current_version();
-        egui::Area::new(Id::unique("fg-update")).anchor(egui::Align2::RIGHT_TOP, egui::vec2(-16.0, 16.0)).show(ctx, |ui| {
-            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
-            let wake = {
-                let c = ctx.clone();
-                Arc::new(move || c.request_repaint()) as Arc<dyn Fn() + Send + Sync>
-            };
-            match &state {
-                State::Available(r) => {
-                    if widgets::solid_button(ui, &format!("Update auf {}", r.version), true).clicked() {
-                        crate::update::install_in_background(r.clone(), self.update.clone(), wake);
+        egui::Area::new(Id::unique("fg-update"))
+            .anchor(egui::Align2::RIGHT_TOP, egui::vec2(-16.0, 16.0))
+            .show(ctx, |ui| {
+                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+                let wake = {
+                    let c = ctx.clone();
+                    Arc::new(move || c.request_repaint()) as Arc<dyn Fn() + Send + Sync>
+                };
+                match &state {
+                    State::Available(r) => {
+                        if widgets::solid_button(ui, &format!("Update auf {}", r.version), true)
+                            .clicked()
+                        {
+                            crate::update::install_in_background(
+                                r.clone(),
+                                self.update.clone(),
+                                wake,
+                            );
+                        }
+                    }
+                    State::Downloading(p) => {
+                        widgets::solid_button(ui, &format!("Lädt … {:.0} %", p * 100.0), false);
+                    }
+                    other => {
+                        let (text, tip) = match other {
+                            State::Checking => (format!("v{ver} · sucht Updates …"), String::new()),
+                            State::UpToDate => (
+                                format!("v{ver} · aktuell"),
+                                "Klicken: nochmal nach Updates suchen".to_string(),
+                            ),
+                            State::CheckFailed(e) => (
+                                format!("v{ver} · Update-Suche fehlgeschlagen"),
+                                format!("{e}\nKlicken: nochmal versuchen"),
+                            ),
+                            _ => (format!("v{ver} · nach Updates suchen"), String::new()),
+                        };
+                        let r = widgets::chip(ui, &text, false);
+                        let r = if tip.is_empty() {
+                            r
+                        } else {
+                            r.on_hover_text(tip)
+                        };
+                        if r.clicked() && !matches!(other, State::Checking) {
+                            self.update_manual = true;
+                            crate::update::check_in_background(self.update.clone(), wake);
+                        }
                     }
                 }
-                State::Downloading(p) => {
-                    widgets::solid_button(ui, &format!("Lädt … {:.0} %", p * 100.0), false);
-                }
-                other => {
-                    let (text, tip) = match other {
-                        State::Checking => (format!("v{ver} · sucht Updates …"), String::new()),
-                        State::UpToDate => (format!("v{ver} · aktuell"), "Klicken: nochmal nach Updates suchen".to_string()),
-                        State::CheckFailed(e) => (format!("v{ver} · Update-Suche fehlgeschlagen"), format!("{e}\nKlicken: nochmal versuchen")),
-                        _ => (format!("v{ver} · nach Updates suchen"), String::new()),
-                    };
-                    let r = widgets::chip(ui, &text, false);
-                    let r = if tip.is_empty() { r } else { r.on_hover_text(tip) };
-                    if r.clicked() && !matches!(other, State::Checking) {
-                        self.update_manual = true;
-                        crate::update::check_in_background(self.update.clone(), wake);
-                    }
-                }
-            }
-        });
+            });
         if self.update_manual && matches!(state, State::UpToDate) {
             self.update_manual = false;
-            self.ctl.notices.push(Notice::Info("Alles aktuell".into(), format!("Du hast die neueste Version ({ver}).")));
+            self.ctl.notices.push(Notice::Info(
+                "Alles aktuell".into(),
+                format!("Du hast die neueste Version ({ver})."),
+            ));
         }
     }
 }
@@ -1450,7 +1876,10 @@ fn pick_audio_file() -> Option<std::path::PathBuf> {
     {
         rfd::FileDialog::new()
             .set_title("Eigener Fertig-Ton")
-            .add_filter("Audio", &["mp3", "m4a", "aac", "wav", "flac", "ogg", "oga", "m4r"])
+            .add_filter(
+                "Audio",
+                &["mp3", "m4a", "aac", "wav", "flac", "ogg", "oga", "m4r"],
+            )
             .pick_file()
     }
     #[cfg(not(any(windows, target_os = "macos")))]

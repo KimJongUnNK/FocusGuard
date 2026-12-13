@@ -23,7 +23,11 @@ impl std::error::Error for BlockerError {}
 pub fn default_hosts_path() -> PathBuf {
     if cfg!(windows) {
         let root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
-        PathBuf::from(root).join("System32").join("drivers").join("etc").join("hosts")
+        PathBuf::from(root)
+            .join("System32")
+            .join("drivers")
+            .join("etc")
+            .join("hosts")
     } else {
         PathBuf::from("/etc/hosts")
     }
@@ -47,17 +51,29 @@ struct Content {
 impl HostsBlocker {
     /// Echte System-Hosts-Datei (mit DNS-Flush).
     pub fn system() -> Self {
-        HostsBlocker { path: default_hosts_path(), flush_dns: true, via_helper: cfg!(target_os = "macos") }
+        HostsBlocker {
+            path: default_hosts_path(),
+            flush_dns: true,
+            via_helper: cfg!(target_os = "macos"),
+        }
     }
 
     /// Im Helfer-Prozess (Mac, läuft als root): schreibt die echte Datei selbst.
     pub fn direct_system() -> Self {
-        HostsBlocker { path: default_hosts_path(), flush_dns: true, via_helper: false }
+        HostsBlocker {
+            path: default_hosts_path(),
+            flush_dns: true,
+            via_helper: false,
+        }
     }
 
     /// Beliebige Datei, ohne DNS-Flush (Tests, Selbsttest).
     pub fn at(path: impl AsRef<Path>) -> Self {
-        HostsBlocker { path: path.as_ref().to_path_buf(), flush_dns: false, via_helper: false }
+        HostsBlocker {
+            path: path.as_ref().to_path_buf(),
+            flush_dns: false,
+            via_helper: false,
+        }
     }
 
     fn read(&self) -> Result<Content, BlockerError> {
@@ -69,9 +85,17 @@ impl HostsBlocker {
         let bom = raw.starts_with(BOM);
         let body = if bom { &raw[3..] } else { &raw[..] };
         Ok(match std::str::from_utf8(body) {
-            Ok(s) => Content { text: s.to_string(), latin1: false, bom },
+            Ok(s) => Content {
+                text: s.to_string(),
+                latin1: false,
+                bom,
+            },
             // Kein UTF-8: als Latin-1 lesen und genauso zurückschreiben (verlustfrei)
-            Err(_) => Content { text: body.iter().map(|&b| b as char).collect(), latin1: true, bom },
+            Err(_) => Content {
+                text: body.iter().map(|&b| b as char).collect(),
+                latin1: true,
+                bom,
+            },
         })
     }
 
@@ -81,7 +105,10 @@ impl HostsBlocker {
             data.extend_from_slice(BOM);
         }
         if latin1 {
-            data.extend(text.chars().map(|c| if (c as u32) < 256 { c as u8 } else { b'?' }));
+            data.extend(
+                text.chars()
+                    .map(|c| if (c as u32) < 256 { c as u8 } else { b'?' }),
+            );
         } else {
             data.extend_from_slice(text.as_bytes());
         }
@@ -139,7 +166,9 @@ impl HostsBlocker {
     }
 
     pub fn is_blocked(&self) -> bool {
-        self.read().map(|c| c.text.lines().any(|l| l.trim() == BEGIN)).unwrap_or(false)
+        self.read()
+            .map(|c| c.text.lines().any(|l| l.trim() == BEGIN))
+            .unwrap_or(false)
     }
 
     /// Mac: schreibt über den Admin-Helfer (nur die echte System-Hosts-Datei)?
@@ -154,7 +183,10 @@ impl HostsBlocker {
             return crate::macos::helper_ready();
         }
         if self.path.exists() {
-            std::fs::OpenOptions::new().append(true).open(&self.path).is_ok()
+            std::fs::OpenOptions::new()
+                .append(true)
+                .open(&self.path)
+                .is_ok()
         } else {
             self.path.parent().is_some_and(|p| {
                 let probe = p.join(".fg-write-probe");
@@ -168,7 +200,9 @@ impl HostsBlocker {
     pub fn block<S: AsRef<str>>(&self, domains: &[S]) -> Result<Vec<String>, BlockerError> {
         let hosts = expand_all(domains);
         if hosts.is_empty() {
-            return Err(BlockerError("Die Liste der gesperrten Seiten ist leer.".into()));
+            return Err(BlockerError(
+                "Die Liste der gesperrten Seiten ist leer.".into(),
+            ));
         }
         #[cfg(target_os = "macos")]
         if self.via_helper {
@@ -218,9 +252,17 @@ impl HostsBlocker {
             crate::macos::run_helper(&["--hosts-unblock".to_string()]).map_err(BlockerError)?;
             return Ok(true);
         }
-        let nl = if c.text.contains("\r\n") { "\r\n" } else { "\n" };
+        let nl = if c.text.contains("\r\n") {
+            "\r\n"
+        } else {
+            "\n"
+        };
         let lines = Self::strip_block(&Self::split_lines(&c.text));
-        let text = if lines.is_empty() { String::new() } else { lines.join(nl) + nl };
+        let text = if lines.is_empty() {
+            String::new()
+        } else {
+            lines.join(nl) + nl
+        };
         self.write(&text, c.latin1, c.bom)?;
         self.flush();
         Ok(true)
@@ -257,7 +299,10 @@ mod tests {
         let hosts = b.block(&["youtube.com", "instagram.com"]).unwrap();
         let txt = String::from_utf8(std::fs::read(&b.path).unwrap()).unwrap();
         assert!(txt.contains(BEGIN) && txt.contains(END));
-        assert!(txt.contains("127.0.0.1 www.youtube.com # fg") && txt.contains("::1 instagram.com # fg"));
+        assert!(
+            txt.contains("127.0.0.1 www.youtube.com # fg")
+                && txt.contains("::1 instagram.com # fg")
+        );
         assert!(txt.starts_with(ORIG.trim_end()));
         assert!(!txt.replace("\r\n", "").contains('\n'), "CRLF bleibt");
         assert!(b.is_blocked() && hosts.contains(&"youtube.com".to_string()));
@@ -280,11 +325,14 @@ mod tests {
 
     #[test]
     fn broken_block_without_end_keeps_foreign_lines() {
-        let broken = format!("{ORIG}{BEGIN}\r\n127.0.0.1 youtube.com # fg\r\n127.0.0.1 wichtig.local\r\n");
+        let broken =
+            format!("{ORIG}{BEGIN}\r\n127.0.0.1 youtube.com # fg\r\n127.0.0.1 wichtig.local\r\n");
         let (_d, b) = make(&broken);
         b.unblock().unwrap();
         let out = std::fs::read_to_string(&b.path).unwrap();
-        assert!(out.contains("wichtig.local") && !out.contains("youtube.com") && !out.contains(BEGIN));
+        assert!(
+            out.contains("wichtig.local") && !out.contains("youtube.com") && !out.contains(BEGIN)
+        );
     }
 
     #[test]
@@ -303,7 +351,10 @@ mod tests {
         std::fs::write(&b3.path, b"\xEF\xBB\xBF127.0.0.1 localhost\r\n").unwrap();
         b3.block(&["x.com"]).unwrap();
         b3.unblock().unwrap();
-        assert_eq!(std::fs::read(&b3.path).unwrap(), b"\xEF\xBB\xBF127.0.0.1 localhost\r\n");
+        assert_eq!(
+            std::fs::read(&b3.path).unwrap(),
+            b"\xEF\xBB\xBF127.0.0.1 localhost\r\n"
+        );
 
         let latin = b"# Kommentar mit \xE4\r\n127.0.0.1 localhost\r\n".to_vec();
         std::fs::write(&b3.path, &latin).unwrap();

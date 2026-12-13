@@ -34,7 +34,15 @@ pub fn rounded_triangle(p: &Painter, pts: [Pos2; 3], r: f32, fill: Color32) {
 }
 
 /// Bogen ab 12 Uhr im Uhrzeigersinn (frac 0..1), mit runden Enden.
-pub fn arc(p: &Painter, c: Pos2, radius: f32, start_turn: f32, frac: f32, width: f32, color: Color32) {
+pub fn arc(
+    p: &Painter,
+    c: Pos2,
+    radius: f32,
+    start_turn: f32,
+    frac: f32,
+    width: f32,
+    color: Color32,
+) {
     let frac = frac.clamp(0.0, 1.0);
     if frac <= 0.0005 {
         return;
@@ -68,5 +76,10 @@ pub fn play_triangle(p: &Painter, c: Pos2, side: f32, color: Color32) {
     let w = h * 0.88;
     let x0 = c.x - w * 0.38;
     let y0 = c.y - h / 2.0 - side * 0.04;
-    rounded_triangle(p, [pos2(x0, y0), pos2(x0, y0 + h), pos2(x0 + w, y0 + h / 2.0)], side * 0.022, color);
+    rounded_triangle(
+        p,
+        [pos2(x0, y0), pos2(x0, y0 + h), pos2(x0 + w, y0 + h / 2.0)],
+        side * 0.022,
+        color,
+    );
 }

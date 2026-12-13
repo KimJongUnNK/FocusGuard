@@ -66,6 +66,8 @@ function ensureAudio() {
 // ---------- Eigener Ton (Datei auf diesem Gerät, im IndexedDB-Speicher) ----------
 
 let customBuf = null;
+/** Vorschau im Ausschnitt-Editor: [start, länge] statt der gespeicherten Werte */
+let clipOverride = null;
 const DB = "focusguard";
 
 function idb(mode, fn) {
@@ -116,6 +118,9 @@ async function takeCustom(file) {
   }
   customBuf = buf;
   settings.customName = file.name;
+  // Vorschlag: lautester Teil (meist der Refrain); bleibt, auch wenn man den Editor abbricht
+  settings.customLen = Math.min(20, buf.duration);
+  settings.customStart = L.loudestStart(buf.getChannelData(0), buf.sampleRate, settings.customLen);
   saveSettings();
   return null;
 }
@@ -142,11 +147,17 @@ function playSound(name, secs) {
   const src = c.createBufferSource();
   src.buffer = b;
   src.loop = secs !== 0;
-  const max = Math.min(b.duration, L.CUSTOM_MAX_SECS); // lange Dateien: nur die ersten 30 s
-  if (src.loop) src.loopEnd = max;
+  // Eigener Ton: der gewählte Ausschnitt; sonst ganzer Ton (höchstens 30 s)
+  let from = 0;
+  let len = Math.min(b.duration, L.CUSTOM_MAX_SECS);
+  if (b === customBuf) [from, len] = L.clampClip(b.duration, clipOverride ? clipOverride[0] : settings.customStart, clipOverride ? clipOverride[1] : settings.customLen);
+  if (src.loop) {
+    src.loopStart = from;
+    src.loopEnd = from + len;
+  }
   src.connect(c.destination);
-  if (src.loop) src.start();
-  else src.start(0, 0, max);
+  if (src.loop) src.start(0, from);
+  else src.start(0, from, len);
   playing = src;
   chimeUntilClick = secs === -1;
   if (secs > 0) stopTimer = setTimeout(stopSound, secs * 1000);
@@ -553,6 +564,7 @@ function renderTon() {
     if (b.dataset.sound === "eigen") b.hidden = !settings.customName; // erst nach dem Auswählen einer Datei
   }
   $("tonDatei").textContent = settings.customName ? "Andere Datei …" : "Eigene Datei …";
+  $("tonClip").hidden = !settings.customName;
   $("tonDateiName").textContent = settings.customName ? `Eigener Ton: ${settings.customName}` : "MP3, M4A, WAV · bis 30 s";
   for (const b of $("tonDauer").children) {
     b.classList.toggle("an", Number(b.dataset.secs) === tonWahl.secs);
@@ -604,7 +616,125 @@ $("tonDateiFeld").addEventListener("change", async () => {
   }
   tonWahl.sound = "eigen";
   renderTon();
+  openClip();
+});
+$("tonClip").addEventListener("click", async () => {
+  ensureAudio();
+  await loadCustom();
+  if (customBuf) openClip();
+  else $("tonDateiName").textContent = "Der eigene Ton ist nicht mehr da. Bitte neu auswählen.";
+});
+
+// ---------- Ausschnitt wählen (Wellenform mit verschiebbarem Fenster) ----------
+
+const clip = { start: 0, len: 20, peaks: [], grab: null };
+const mmss = (s) => `${Math.floor(Math.max(0, s) / 60)}:${String(Math.round(Math.max(0, s)) % 60).padStart(2, "0")}`;
+
+function openClip() {
+  if (!customBuf) return;
+  clip.peaks = L.peaksOf(customBuf.getChannelData(0), 120);
+  [clip.start, clip.len] = L.clampClip(customBuf.duration, settings.customStart, settings.customLen);
+  $("clipName").textContent = settings.customName;
+  $("clipGesamt").textContent = `von ${mmss(customBuf.duration)}`;
+  open("dlgClip");
+  drawClip();
+}
+
+function drawClip() {
+  const cv = $("clipWelle");
+  const dpr = window.devicePixelRatio || 1;
+  const w = cv.clientWidth, h = cv.clientHeight;
+  if (!w || !customBuf) return;
+  cv.width = Math.round(w * dpr);
+  cv.height = Math.round(h * dpr);
+  const g = cv.getContext("2d");
+  g.scale(dpr, dpr);
+  g.clearRect(0, 0, w, h);
+  const total = customBuf.duration;
+  const wa = (clip.start / total) * w, wb = ((clip.start + clip.len) / total) * w;
+  const n = clip.peaks.length, bw = w / n;
+  for (let i = 0; i < n; i++) {
+    const x = (i + 0.5) * bw;
+    const bh = Math.max(2, clip.peaks[i] * (h - 10));
+    g.fillStyle = x >= wa && x <= wb ? "#edebe6" : "#3a3a38";
+    g.fillRect(x - Math.max(1, bw * 0.3), (h - bh) / 2, Math.max(1.5, bw * 0.6), bh);
+  }
+  g.fillStyle = "rgba(237,235,230,.10)";
+  g.strokeStyle = "#edebe6";
+  g.lineWidth = 2;
+  g.beginPath();
+  if (g.roundRect) g.roundRect(wa + 1, 1, Math.max(4, wb - wa - 2), h - 2, 8);
+  else g.rect(wa + 1, 1, Math.max(4, wb - wa - 2), h - 2); // ältere Safari-Versionen
+  g.fill();
+  g.stroke();
+  $("clipVon").textContent = mmss(clip.start);
+  $("clipBis").textContent = mmss(clip.start + clip.len);
+  for (const b of $("clipLaengen").children) {
+    const l = Number(b.dataset.len);
+    b.disabled = l > total + 0.5;
+    b.classList.toggle("an", Math.abs(clip.len - Math.min(l, total)) < 0.05);
+  }
+}
+
+for (const l of L.CLIP_LENGTHS) {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "chip";
+  b.dataset.len = String(l);
+  b.textContent = `${l} s`;
+  b.addEventListener("click", () => {
+    const mid = clip.start + clip.len / 2;
+    [clip.start, clip.len] = L.clampClip(customBuf.duration, mid - l / 2, l);
+    drawClip();
+  });
+  $("clipLaengen").append(b);
+}
+
+function clipTime(e) {
+  const r = $("clipWelle").getBoundingClientRect();
+  return (Math.min(Math.max(0, e.clientX - r.left), r.width) / r.width) * customBuf.duration;
+}
+$("clipWelle").addEventListener("pointerdown", (e) => {
+  if (!customBuf) return;
+  const t = clipTime(e);
+  // Im Fenster gegriffen: mitziehen; daneben: Fenster dorthin (Mitte unter den Finger)
+  clip.grab = t >= clip.start && t <= clip.start + clip.len ? t - clip.start : clip.len / 2;
+  clip.start = L.clampClip(customBuf.duration, t - clip.grab, clip.len)[0];
+  $("clipWelle").setPointerCapture(e.pointerId);
+  $("clipWelle").classList.add("zieht");
+  drawClip();
+});
+$("clipWelle").addEventListener("pointermove", (e) => {
+  if (clip.grab == null || !customBuf) return;
+  clip.start = L.clampClip(customBuf.duration, clipTime(e) - clip.grab, clip.len)[0];
+  drawClip();
+});
+for (const ev of ["pointerup", "pointercancel"]) {
+  $("clipWelle").addEventListener(ev, () => {
+    clip.grab = null;
+    $("clipWelle").classList.remove("zieht");
+  });
+}
+$("clipHoeren").addEventListener("click", () => {
+  clipOverride = [clip.start, clip.len];
   playSound("eigen", 0);
+  clipOverride = null;
+});
+$("clipOk").addEventListener("click", () => {
+  settings.customStart = clip.start;
+  settings.customLen = clip.len;
+  settings.sound = "eigen"; // wer einen Ausschnitt übernimmt, will ihn als Fertig-Ton
+  saveSettings();
+  $("dlgClip").close();
+  tonWahl.sound = "eigen";
+  renderTon();
+  playSound("eigen", 0);
+});
+$("dlgClip").addEventListener("close", () => {
+  if (!$("dlgTon").open) stopSound();
+});
+window.addEventListener("resize", () => {
+  if ($("dlgClip").open) drawClip();
 });
 $("tonLink").addEventListener("click", () => {
   tonWahl = { sound: settings.sound, secs: settings.soundSecs };

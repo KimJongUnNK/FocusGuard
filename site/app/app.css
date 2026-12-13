@@ -108,6 +108,12 @@ dialog p{margin:10px 0}
 .abschnitt{font-weight:900;margin-top:16px!important}
 .eigen-zeile{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:10px}
 .eigen-zeile .muted{overflow-wrap:anywhere}
+#clipWelle{display:block;width:100%;height:96px;margin:12px 0 6px;touch-action:none;cursor:grab;border-radius:10px}
+#clipWelle.zieht{cursor:grabbing}
+.clip-name{font-weight:900;overflow-wrap:anywhere;margin:4px 0!important}
+#dlgClip .reihe{flex-wrap:wrap}
+#clipHoeren{flex-basis:100%;order:-1}
+.clip-zeit{display:flex;justify-content:space-between;align-items:baseline;gap:10px;font-size:14px;margin-bottom:8px}
 .reihe{display:flex;justify-content:space-between;gap:10px;margin-top:18px;flex-wrap:wrap}
 .reihe .knopf{min-width:0;flex:1}
 textarea{width:100%;border-radius:14px;border:2px solid var(--line);background:var(--field);color:var(--ink);padding:10px 12px;
@@ -170,5 +176,10 @@ textarea:focus{border-color:var(--ink)}
   .feld{height:42px;font-size:21px;width:150px}
   .knopf{height:44px}
   .top{min-height:34px}
+}
+/* sehr schmale Handys (iPhone SE): Knöpfe kompakter, damit zwei nebeneinander passen */
+@media (max-width:360px){
+  .knopf{padding:0 12px;font-size:15px}
+  dialog{padding:18px 14px 14px}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}

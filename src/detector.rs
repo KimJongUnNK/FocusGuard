@@ -22,14 +22,19 @@ const SCALE_SUFFIX: &str = "__fgscale";
 /// Gepackte int8-Gewichte zurück in float32 (Gegenstück zu examples/pack_models.rs).
 fn unpack(proto: &mut tract_onnx::pb::ModelProto) -> Result<()> {
     use tract_onnx::pb::tensor_proto::DataType;
-    let Some(g) = proto.graph.as_mut() else { return Ok(()) };
+    let Some(g) = proto.graph.as_mut() else {
+        return Ok(());
+    };
     let scales: std::collections::HashMap<String, Vec<f32>> = g
         .initializer
         .iter()
         .filter_map(|t| {
             let base = t.name.strip_suffix(SCALE_SUFFIX)?;
             let v = if t.float_data.is_empty() {
-                t.raw_data.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect()
+                t.raw_data
+                    .chunks_exact(4)
+                    .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+                    .collect()
             } else {
                 t.float_data.clone()
             };
@@ -42,14 +47,24 @@ fn unpack(proto: &mut tract_onnx::pb::ModelProto) -> Result<()> {
             let out: Vec<u8> = t
                 .raw_data
                 .chunks_exact(2)
-                .flat_map(|c| tract_onnx::prelude::f16::from_le_bytes([c[0], c[1]]).to_f32().to_le_bytes())
+                .flat_map(|c| {
+                    tract_onnx::prelude::f16::from_le_bytes([c[0], c[1]])
+                        .to_f32()
+                        .to_le_bytes()
+                })
                 .collect();
             t.raw_data = out;
             t.data_type = DataType::Float as i32;
             continue;
         }
-        let Some(sc) = scales.get(&t.name) else { continue };
-        anyhow::ensure!(t.data_type == DataType::Int8 as i32, "{}: erwartet int8", t.name);
+        let Some(sc) = scales.get(&t.name) else {
+            continue;
+        };
+        anyhow::ensure!(
+            t.data_type == DataType::Int8 as i32,
+            "{}: erwartet int8",
+            t.name
+        );
         let rows = sc.len();
         let n = t.raw_data.len();
         anyhow::ensure!(rows > 0 && n % rows == 0, "{}: Form passt nicht", t.name);
@@ -116,7 +131,12 @@ pub struct Rule {
 
 impl Default for Rule {
     fn default() -> Self {
-        Rule { phone_score: 0.40, phone_score_alone: 0.50, require_hand: true, max_gap: 1.0 }
+        Rule {
+            phone_score: 0.40,
+            phone_score_alone: 0.50,
+            require_hand: true,
+            max_gap: 1.0,
+        }
     }
 }
 
@@ -132,7 +152,9 @@ pub fn decide(phones: &[Det], palms: &[Det], r: &Rule) -> bool {
         p.score >= r.phone_score
             && (!r.require_hand
                 || p.score >= r.phone_score_alone
-                || palms.iter().any(|h| p.gap(h) <= r.max_gap * (h.x1 - h.x0).max(h.y1 - h.y0)))
+                || palms
+                    .iter()
+                    .any(|h| p.gap(h) <= r.max_gap * (h.x1 - h.x0).max(h.y1 - h.y0)))
     })
 }
 
@@ -219,7 +241,9 @@ pub struct Detector {
 /// Reines Rust (tract): keine DLLs, keine C++-Laufzeit, läuft in der einzelnen exe.
 fn load(bytes: &[u8], shape: [usize; 4]) -> Result<Model> {
     let onnx = tract_onnx::onnx();
-    let mut proto = onnx.proto_model_for_read(&mut std::io::Cursor::new(bytes)).map_err(|e| anyhow::anyhow!("{e:#}"))?;
+    let mut proto = onnx
+        .proto_model_for_read(&mut std::io::Cursor::new(bytes))
+        .map_err(|e| anyhow::anyhow!("{e:#}"))?;
     unpack(&mut proto)?;
     let m = onnx
         .model_for_proto_model(&proto)
@@ -237,7 +261,9 @@ fn run(m: &Model, shape: [usize; 4], input: Vec<f32>) -> Result<TVec<TValue>> {
 }
 
 fn floats(v: &TValue) -> Result<Vec<f32>> {
-    let a = v.to_plain_array_view::<f32>().map_err(|e| anyhow::anyhow!("{e:#}"))?;
+    let a = v
+        .to_plain_array_view::<f32>()
+        .map_err(|e| anyhow::anyhow!("{e:#}"))?;
     Ok(a.iter().copied().collect())
 }
 
@@ -248,9 +274,15 @@ impl Detector {
         POOL.call_once(|| {
             // höchstens die Hälfte der Kerne (max. 3): Fenster, Browser und der Rest bleiben flüssig,
             // auch auf Laptops mit wenigen Kernen
-            let n = (std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2) / 2).clamp(1, 3);
+            let n = (std::thread::available_parallelism()
+                .map(|n| n.get())
+                .unwrap_or(2)
+                / 2)
+            .clamp(1, 3);
             if n > 1 {
-                tract_linalg::multithread::set_default_executor(tract_linalg::multithread::Executor::multithread_with_name(n, "fg-detect"));
+                tract_linalg::multithread::set_default_executor(
+                    tract_linalg::multithread::Executor::multithread_with_name(n, "fg-detect"),
+                );
             }
         });
         Ok(Detector {
@@ -285,7 +317,10 @@ impl Detector {
         let out = run(&self.yolo, [1, 3, YOLO_SIZE, YOLO_SIZE], input)?;
         let o = floats(&out[0])?;
         let o = o.as_slice();
-        anyhow::ensure!(o.len() >= self.grid.len() * 85, "Handy-Modell: unerwartete Ausgabe");
+        anyhow::ensure!(
+            o.len() >= self.grid.len() * 85,
+            "Handy-Modell: unerwartete Ausgabe"
+        );
         let mut v = Vec::new();
         for (i, &(gx, gy, s)) in self.grid.iter().enumerate() {
             let row = &o[i * 85..(i + 1) * 85];
@@ -295,7 +330,13 @@ impl Detector {
             }
             let (cx, cy) = ((row[0] + gx) * s, (row[1] + gy) * s);
             let (w, h) = (row[2].exp() * s, row[3].exp() * s);
-            v.push(Det { x0: (cx - w / 2.0) / r, y0: (cy - h / 2.0) / r, x1: (cx + w / 2.0) / r, y1: (cy + h / 2.0) / r, score });
+            v.push(Det {
+                x0: (cx - w / 2.0) / r,
+                y0: (cy - h / 2.0) / r,
+                x1: (cx + w / 2.0) / r,
+                y1: (cy + h / 2.0) / r,
+                score,
+            });
         }
         Ok(nms(v, 0.5))
     }
@@ -320,7 +361,10 @@ impl Detector {
         anyhow::ensure!(out.len() >= 2, "Hand-Modell: unerwartete Ausgabe");
         let (reg, sc) = (floats(&out[0])?, floats(&out[1])?);
         let (reg, sc) = (reg.as_slice(), sc.as_slice());
-        anyhow::ensure!(sc.len() >= self.anchors.len() && reg.len() >= self.anchors.len() * 18, "Hand-Modell: unerwartete Ausgabe");
+        anyhow::ensure!(
+            sc.len() >= self.anchors.len() && reg.len() >= self.anchors.len() * 18,
+            "Hand-Modell: unerwartete Ausgabe"
+        );
         let scale = img.w.max(img.h) as f32;
         let (pl, pt) = (left as f32 / r, top as f32 / r);
         let mut v = Vec::new();
@@ -330,7 +374,10 @@ impl Detector {
                 continue;
             }
             let g = &reg[i * 18..i * 18 + 4];
-            let (cx, cy) = (g[0] / PALM_SIZE as f32 + a[0], g[1] / PALM_SIZE as f32 + a[1]);
+            let (cx, cy) = (
+                g[0] / PALM_SIZE as f32 + a[0],
+                g[1] / PALM_SIZE as f32 + a[1],
+            );
             let (w, h) = (g[2] / PALM_SIZE as f32, g[3] / PALM_SIZE as f32);
             v.push(Det {
                 x0: (cx - w / 2.0) * scale - pl,
@@ -347,16 +394,30 @@ impl Detector {
         let phones = self.detect_phones(img, 0.1_f32.min(self.rule.phone_score))?;
         // Hand nur suchen, wenn sie die Entscheidung ändern kann (spart Rechenzeit)
         let need_palm = self.rule.require_hand
-            && phones.iter().any(|p| p.score >= self.rule.phone_score && p.score < self.rule.phone_score_alone);
-        let palms = if need_palm { self.detect_palms(img, 0.5)? } else { Vec::new() };
+            && phones
+                .iter()
+                .any(|p| p.score >= self.rule.phone_score && p.score < self.rule.phone_score_alone);
+        let palms = if need_palm {
+            self.detect_palms(img, 0.5)?
+        } else {
+            Vec::new()
+        };
         let in_hand = decide(&phones, &palms, &self.rule);
-        Ok(Findings { phones, palms, in_hand })
+        Ok(Findings {
+            phones,
+            palms,
+            in_hand,
+        })
     }
 }
 
 pub fn load_rgb(bytes: &[u8]) -> Result<Rgb> {
     let im = image::load_from_memory(bytes)?.to_rgb8();
-    Ok(Rgb { w: im.width() as usize, h: im.height() as usize, data: im.into_raw() })
+    Ok(Rgb {
+        w: im.width() as usize,
+        h: im.height() as usize,
+        data: im.into_raw(),
+    })
 }
 
 #[cfg(test)]
@@ -373,30 +434,73 @@ mod tests {
     #[test]
     fn rule_needs_hand_unless_phone_is_obvious() {
         let r = Rule::default();
-        let phone = |s| Det { x0: 100.0, y0: 100.0, x1: 140.0, y1: 180.0, score: s };
-        let hand_near = Det { x0: 140.0, y0: 150.0, x1: 180.0, y1: 190.0, score: 0.9 };
-        let hand_far = Det { x0: 400.0, y0: 400.0, x1: 440.0, y1: 440.0, score: 0.9 };
+        let phone = |s| Det {
+            x0: 100.0,
+            y0: 100.0,
+            x1: 140.0,
+            y1: 180.0,
+            score: s,
+        };
+        let hand_near = Det {
+            x0: 140.0,
+            y0: 150.0,
+            x1: 180.0,
+            y1: 190.0,
+            score: 0.9,
+        };
+        let hand_far = Det {
+            x0: 400.0,
+            y0: 400.0,
+            x1: 440.0,
+            y1: 440.0,
+            score: 0.9,
+        };
         assert!(decide(&[phone(0.40)], &[hand_near], &r));
         assert!(!decide(&[phone(0.40)], &[hand_far], &r));
         assert!(!decide(&[phone(0.40)], &[], &r));
         assert!(decide(&[phone(0.60)], &[], &r)); // eindeutig
         assert!(!decide(&[phone(0.20)], &[hand_near], &r)); // zu unsicher
-        let loose = Rule { require_hand: false, ..r };
+        let loose = Rule {
+            require_hand: false,
+            ..r
+        };
         assert!(decide(&[phone(0.40)], &[], &loose));
     }
 
     #[test]
     fn nms_keeps_best_of_overlapping() {
-        let a = Det { x0: 0.0, y0: 0.0, x1: 10.0, y1: 10.0, score: 0.9 };
-        let b = Det { x0: 1.0, y0: 1.0, x1: 11.0, y1: 11.0, score: 0.8 };
-        let c = Det { x0: 50.0, y0: 50.0, x1: 60.0, y1: 60.0, score: 0.7 };
+        let a = Det {
+            x0: 0.0,
+            y0: 0.0,
+            x1: 10.0,
+            y1: 10.0,
+            score: 0.9,
+        };
+        let b = Det {
+            x0: 1.0,
+            y0: 1.0,
+            x1: 11.0,
+            y1: 11.0,
+            score: 0.8,
+        };
+        let c = Det {
+            x0: 50.0,
+            y0: 50.0,
+            x1: 60.0,
+            y1: 60.0,
+            score: 0.7,
+        };
         assert_eq!(nms(vec![b, c, a], 0.5), vec![a, c]);
     }
 
     #[test]
     fn resize_matches_opencv_convention() {
         // 2x1 -> 4x1: OpenCV liefert [a, a*.75+b*.25, a*.25+b*.75, b]
-        let img = Rgb { w: 2, h: 1, data: vec![0, 0, 0, 200, 100, 40] };
+        let img = Rgb {
+            w: 2,
+            h: 1,
+            data: vec![0, 0, 0, 200, 100, 40],
+        };
         let out = resize_bilinear(&img, 4, 1);
         let r: Vec<f32> = out.chunks(3).map(|p| p[0]).collect();
         assert_eq!(r, vec![0.0, 50.0, 150.0, 200.0]);
@@ -405,7 +509,11 @@ mod tests {
     #[test]
     fn models_load_and_blank_frame_is_clean() {
         let mut d = Detector::new(Rule::default()).unwrap();
-        let img = Rgb { w: 640, h: 480, data: vec![30; 640 * 480 * 3] };
+        let img = Rgb {
+            w: 640,
+            h: 480,
+            data: vec![30; 640 * 480 * 3],
+        };
         let f = d.process(&img).unwrap();
         assert!(!f.in_hand && f.phones.iter().all(|p| p.score < 0.35));
         assert!(d.detect_palms(&img, 0.5).unwrap().is_empty());
@@ -417,7 +525,9 @@ mod env_tests {
     #[test]
     fn detector_can_be_created_again_and_in_parallel() {
         // Jede Fokus-Session baut einen neuen Detector: das muss beliebig oft klappen.
-        let hs: Vec<_> = (0..3).map(|_| std::thread::spawn(|| super::Detector::new(super::Rule::default()).is_ok())).collect();
+        let hs: Vec<_> = (0..3)
+            .map(|_| std::thread::spawn(|| super::Detector::new(super::Rule::default()).is_ok()))
+            .collect();
         assert!(hs.into_iter().all(|h| h.join().unwrap()));
         assert!(super::Detector::new(super::Rule::default()).is_ok());
     }

@@ -66,8 +66,12 @@ pub struct CameraWorker {
 
 impl CameraWorker {
     pub fn start(settings: &Settings, opener: Opener, tx: Sender<CamEvent>, wake: Wake) -> Self {
-        let shared = Arc::new(Shared { stop: AtomicBool::new(false),
-            learn: AtomicBool::new(false), snooze_until: Mutex::new(None), reset: AtomicBool::new(false) });
+        let shared = Arc::new(Shared {
+            stop: AtomicBool::new(false),
+            learn: AtomicBool::new(false),
+            snooze_until: Mutex::new(None),
+            reset: AtomicBool::new(false),
+        });
         let s = settings.clone();
         let sh = shared.clone();
         let handle = std::thread::Builder::new()
@@ -90,7 +94,8 @@ impl CameraWorker {
     }
 
     pub fn snooze(&self, seconds: f64) {
-        *self.shared.snooze_until.lock().unwrap() = Some(Instant::now() + Duration::from_secs_f64(seconds));
+        *self.shared.snooze_until.lock().unwrap() =
+            Some(Instant::now() + Duration::from_secs_f64(seconds));
         self.shared.reset.store(true, Ordering::SeqCst);
     }
 
@@ -133,7 +138,9 @@ fn run(s: &Settings, opener: &Opener, sh: &Shared, send: &dyn Fn(CamEvent)) {
     let mut det = match Detector::new(rule) {
         Ok(d) => d,
         Err(e) => {
-            send(CamEvent::Problem(format!("Erkennungsmodell konnte nicht geladen werden: {e:#}")));
+            send(CamEvent::Problem(format!(
+                "Erkennungsmodell konnte nicht geladen werden: {e:#}"
+            )));
             return;
         }
     };
@@ -145,7 +152,11 @@ fn run(s: &Settings, opener: &Opener, sh: &Shared, send: &dyn Fn(CamEvent)) {
     let mut trouble = false;
     let mut empty = 0u32;
     let mut detect_err = 0u32;
-    let mut memory = s.learned_path.clone().map(Memory::load_from).unwrap_or_else(Memory::load);
+    let mut memory = s
+        .learned_path
+        .clone()
+        .map(Memory::load_from)
+        .unwrap_or_else(Memory::load);
     // Merkmale der letzten positiven Bilder (für "Fehlalarm" lernen)
     let mut recent: std::collections::VecDeque<Vec<Signature>> = std::collections::VecDeque::new();
 
@@ -164,7 +175,9 @@ fn run(s: &Settings, opener: &Opener, sh: &Shared, send: &dyn Fn(CamEvent)) {
                 Err(e) => {
                     if !trouble {
                         trouble = true;
-                        send(CamEvent::Problem(format!("{e} Neuer Versuch alle 3 Sekunden.")));
+                        send(CamEvent::Problem(format!(
+                            "{e} Neuer Versuch alle 3 Sekunden."
+                        )));
                     }
                     nap(sh, 3.0);
                 }
@@ -182,7 +195,9 @@ fn run(s: &Settings, opener: &Opener, sh: &Shared, send: &dyn Fn(CamEvent)) {
                     cam = None; // ~5 s nichts: Kamera neu öffnen
                     if !trouble {
                         trouble = true;
-                        send(CamEvent::Problem("Kamerabild ist weg. Neuer Versuch alle 3 Sekunden.".into()));
+                        send(CamEvent::Problem(
+                            "Kamerabild ist weg. Neuer Versuch alle 3 Sekunden.".into(),
+                        ));
                     }
                 } else {
                     nap(sh, 0.1);
@@ -193,7 +208,9 @@ fn run(s: &Settings, opener: &Opener, sh: &Shared, send: &dyn Fn(CamEvent)) {
                 cam = None;
                 if !trouble {
                     trouble = true;
-                    send(CamEvent::Problem(format!("{e} Neuer Versuch alle 3 Sekunden.")));
+                    send(CamEvent::Problem(format!(
+                        "{e} Neuer Versuch alle 3 Sekunden."
+                    )));
                 }
                 nap(sh, 3.0);
                 continue;
@@ -203,7 +220,12 @@ fn run(s: &Settings, opener: &Opener, sh: &Shared, send: &dyn Fn(CamEvent)) {
             Ok(f) => {
                 detect_err = 0;
                 let rule = det.rule;
-                let sure: Vec<_> = f.phones.iter().filter(|p| p.score >= rule.phone_score).map(|p| (*p, signature(&frame, p))).collect();
+                let sure: Vec<_> = f
+                    .phones
+                    .iter()
+                    .filter(|p| p.score >= rule.phone_score)
+                    .map(|p| (*p, signature(&frame, p)))
+                    .collect();
                 if f.in_hand {
                     recent.push_back(sure.iter().map(|(_, s)| s.clone()).collect());
                     if recent.len() > 6 {
@@ -214,7 +236,12 @@ fn run(s: &Settings, opener: &Opener, sh: &Shared, send: &dyn Fn(CamEvent)) {
                     f.in_hand
                 } else {
                     // gelernte Fehlalarme herausnehmen, Rest neu bewerten
-                    let kept: Vec<_> = f.phones.iter().copied().filter(|p| !sure.iter().any(|(d, s)| d == p && memory.known(s))).collect();
+                    let kept: Vec<_> = f
+                        .phones
+                        .iter()
+                        .copied()
+                        .filter(|p| !sure.iter().any(|(d, s)| d == p && memory.known(s)))
+                        .collect();
                     decide(&kept, &f.palms, &rule)
                 }
             }
@@ -236,7 +263,11 @@ fn run(s: &Settings, opener: &Opener, sh: &Shared, send: &dyn Fn(CamEvent)) {
                 let _ = memory.add(sigs);
             }
         }
-        let snoozed = sh.snooze_until.lock().unwrap().is_some_and(|t| Instant::now() < t);
+        let snoozed = sh
+            .snooze_until
+            .lock()
+            .unwrap()
+            .is_some_and(|t| Instant::now() < t);
         if !snoozed {
             match tracker.update(positive, now) {
                 Some(Event::Start) => send(CamEvent::ViolationStart),
@@ -276,8 +307,16 @@ pub mod mf {
             if MFCreateAttributes(&mut attrs, 1).is_err() {
                 return Vec::new();
             }
-            let Some(attrs) = attrs else { return Vec::new() };
-            if attrs.SetGUID(&MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE, &MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE_VIDCAP_GUID).is_err() {
+            let Some(attrs) = attrs else {
+                return Vec::new();
+            };
+            if attrs
+                .SetGUID(
+                    &MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE,
+                    &MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE_VIDCAP_GUID,
+                )
+                .is_err()
+            {
                 return Vec::new();
             }
             let mut list: *mut Option<IMFActivate> = std::ptr::null_mut();
@@ -290,7 +329,8 @@ pub mod mf {
                 let name = (*list.add(i)).take().and_then(|a| {
                     let mut p = windows::core::PWSTR::null();
                     let mut len = 0u32;
-                    a.GetAllocatedString(&MF_DEVSOURCE_ATTRIBUTE_FRIENDLY_NAME, &mut p, &mut len).ok()?;
+                    a.GetAllocatedString(&MF_DEVSOURCE_ATTRIBUTE_FRIENDLY_NAME, &mut p, &mut len)
+                        .ok()?;
                     let s = p.to_string().ok();
                     CoTaskMemFree(Some(p.0 as _));
                     s
@@ -330,18 +370,26 @@ pub mod mf {
             MFCreateAttributes(&mut attrs, 1).map_err(|e| hr_text(&e))?;
             let attrs = attrs.ok_or("Kamera: keine Attribute")?;
             attrs
-                .SetGUID(&MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE, &MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE_VIDCAP_GUID)
+                .SetGUID(
+                    &MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE,
+                    &MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE_VIDCAP_GUID,
+                )
                 .map_err(|e| hr_text(&e))?;
             let mut list: *mut Option<IMFActivate> = std::ptr::null_mut();
             let mut count = 0u32;
             MFEnumDeviceSources(&attrs, &mut list, &mut count).map_err(|e| hr_text(&e))?;
-            let devices: Vec<Option<IMFActivate>> =
-                if list.is_null() { vec![] } else { (0..count as usize).map(|i| (*list.add(i)).take()).collect() };
+            let devices: Vec<Option<IMFActivate>> = if list.is_null() {
+                vec![]
+            } else {
+                (0..count as usize).map(|i| (*list.add(i)).take()).collect()
+            };
             if !list.is_null() {
                 CoTaskMemFree(Some(list as _));
             }
             if devices.is_empty() {
-                return Err("Keine Kamera gefunden. Ist sie angeschlossen und in Windows aktiviert?".into());
+                return Err(
+                    "Keine Kamera gefunden. Ist sie angeschlossen und in Windows aktiviert?".into(),
+                );
             }
             let Some(Some(act)) = devices.get(index as usize).cloned() else {
                 return Err(format!(
@@ -352,7 +400,10 @@ pub mod mf {
             let source: IMFMediaSource = act.ActivateObject().map_err(|e| hr_text(&e))?;
             let mut last = String::new();
             // erst einfache Umwandlung, dann die erweiterte: eine davon kann jede Kamera
-            for key in [MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING, MF_SOURCE_READER_ENABLE_ADVANCED_VIDEO_PROCESSING] {
+            for key in [
+                MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING,
+                MF_SOURCE_READER_ENABLE_ADVANCED_VIDEO_PROCESSING,
+            ] {
                 match reader_for(&source, key) {
                     Ok(cam) => return Ok(cam),
                     Err(e) => last = e,
@@ -363,19 +414,29 @@ pub mod mf {
         }
     }
 
-    unsafe fn reader_for(source: &IMFMediaSource, key: windows::core::GUID) -> Result<MfCamera, String> {
+    unsafe fn reader_for(
+        source: &IMFMediaSource,
+        key: windows::core::GUID,
+    ) -> Result<MfCamera, String> {
         unsafe {
             let mut ra: Option<IMFAttributes> = None;
             MFCreateAttributes(&mut ra, 1).map_err(|e| hr_text(&e))?;
             let ra = ra.ok_or("Kamera: keine Attribute")?;
             ra.SetUINT32(&key, 1).map_err(|e| hr_text(&e))?;
-            let reader = MFCreateSourceReaderFromMediaSource(source, &ra).map_err(|e| hr_text(&e))?;
+            let reader =
+                MFCreateSourceReaderFromMediaSource(source, &ra).map_err(|e| hr_text(&e))?;
             let stream = MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32;
             let mt = MFCreateMediaType().map_err(|e| hr_text(&e))?;
-            mt.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video).map_err(|e| hr_text(&e))?;
-            mt.SetGUID(&MF_MT_SUBTYPE, &MFVideoFormat_RGB32).map_err(|e| hr_text(&e))?;
-            reader.SetCurrentMediaType(stream, None, &mt).map_err(|e| format!("Kameraformat nicht nutzbar: {e}"))?;
-            let cur = reader.GetCurrentMediaType(stream).map_err(|e| hr_text(&e))?;
+            mt.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video)
+                .map_err(|e| hr_text(&e))?;
+            mt.SetGUID(&MF_MT_SUBTYPE, &MFVideoFormat_RGB32)
+                .map_err(|e| hr_text(&e))?;
+            reader
+                .SetCurrentMediaType(stream, None, &mt)
+                .map_err(|e| format!("Kameraformat nicht nutzbar: {e}"))?;
+            let cur = reader
+                .GetCurrentMediaType(stream)
+                .map_err(|e| hr_text(&e))?;
             let size = cur.GetUINT64(&MF_MT_FRAME_SIZE).map_err(|e| hr_text(&e))?;
             let (w, h) = ((size >> 32) as usize, (size & 0xffff_ffff) as usize);
             if w == 0 || h == 0 {
@@ -386,7 +447,13 @@ pub mod mf {
                 Ok(v) => v as i32 as isize,
                 Err(_) => -((w * 4) as isize),
             };
-            Ok(MfCamera { reader, source: source.clone(), w, h, stride })
+            Ok(MfCamera {
+                reader,
+                source: source.clone(),
+                w,
+                h,
+                stride,
+            })
         }
     }
 
@@ -396,13 +463,27 @@ pub mod mf {
                 let mut flags = 0u32;
                 let mut sample: Option<IMFSample> = None;
                 self.reader
-                    .ReadSample(MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32, 0, None, Some(&mut flags), None, Some(&mut sample))
+                    .ReadSample(
+                        MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32,
+                        0,
+                        None,
+                        Some(&mut flags),
+                        None,
+                        Some(&mut sample),
+                    )
                     .map_err(|e| hr_text(&e))?;
-                if flags & (MF_SOURCE_READERF_ERROR.0 as u32 | MF_SOURCE_READERF_ENDOFSTREAM.0 as u32) != 0 {
+                if flags
+                    & (MF_SOURCE_READERF_ERROR.0 as u32 | MF_SOURCE_READERF_ENDOFSTREAM.0 as u32)
+                    != 0
+                {
                     return Err("Kamerabild ist weg.".into());
                 }
-                let Some(sample) = sample else { return Ok(None) };
-                let buf = sample.ConvertToContiguousBuffer().map_err(|e| hr_text(&e))?;
+                let Some(sample) = sample else {
+                    return Ok(None);
+                };
+                let buf = sample
+                    .ConvertToContiguousBuffer()
+                    .map_err(|e| hr_text(&e))?;
                 let (w, h) = (self.w, self.h);
                 let mut out = vec![0u8; w * h * 3];
                 if let Ok(b2) = buf.cast::<IMF2DBuffer>() {
@@ -414,12 +495,17 @@ pub mod mf {
                 } else {
                     let mut p: *mut u8 = std::ptr::null_mut();
                     let mut len = 0u32;
-                    buf.Lock(&mut p, None, Some(&mut len)).map_err(|e| hr_text(&e))?;
+                    buf.Lock(&mut p, None, Some(&mut len))
+                        .map_err(|e| hr_text(&e))?;
                     if (len as usize) < w * h * 4 {
                         let _ = buf.Unlock();
                         return Ok(None);
                     }
-                    let first = if self.stride < 0 { p.add((h - 1) * w * 4) } else { p };
+                    let first = if self.stride < 0 {
+                        p.add((h - 1) * w * 4)
+                    } else {
+                        p
+                    };
                     copy_bgra(first, self.stride, w, h, &mut out);
                     let _ = buf.Unlock();
                 }
@@ -431,7 +517,8 @@ pub mod mf {
     /// BGRA-Zeilen (beliebiger Abstand, auch negativ) nach RGB.
     unsafe fn copy_bgra(first: *const u8, pitch: isize, w: usize, h: usize, out: &mut [u8]) {
         for y in 0..h {
-            let row = unsafe { std::slice::from_raw_parts(first.offset(y as isize * pitch), w * 4) };
+            let row =
+                unsafe { std::slice::from_raw_parts(first.offset(y as isize * pitch), w * 4) };
             let o = &mut out[y * w * 3..(y + 1) * w * 3];
             for x in 0..w {
                 o[x * 3] = row[x * 4 + 2];
@@ -458,7 +545,10 @@ pub mod avf;
 pub fn camera_names() -> Vec<String> {
     #[cfg(debug_assertions)]
     if std::env::var_os("FOCUSGUARD_FAKE_CAMERA").is_some() {
-        return vec!["Testbild (Entwickler)".into(), "Zweite Testkamera mit sehr langem Namen".into()];
+        return vec![
+            "Testbild (Entwickler)".into(),
+            "Zweite Testkamera mit sehr langem Namen".into(),
+        ];
     }
     #[cfg(windows)]
     {
@@ -548,39 +638,81 @@ mod tests {
             if *n == 1 {
                 return Err("Kamera 0 gibt es nicht.".into());
             }
-            let frames = Arc::new(Mutex::new(std::collections::VecDeque::from(vec![Some(false); 3])));
-            Ok(Box::new(Fake { frames, phone: Rgb { w: 8, h: 8, data: vec![0; 192] }, empty: Rgb { w: 8, h: 8, data: vec![0; 192] } })
-                as Box<dyn FrameSource>)
+            let frames = Arc::new(Mutex::new(std::collections::VecDeque::from(vec![
+                Some(
+                    false
+                );
+                3
+            ])));
+            Ok(Box::new(Fake {
+                frames,
+                phone: Rgb {
+                    w: 8,
+                    h: 8,
+                    data: vec![0; 192],
+                },
+                empty: Rgb {
+                    w: 8,
+                    h: 8,
+                    data: vec![0; 192],
+                },
+            }) as Box<dyn FrameSource>)
         });
         let (tx, rx) = mpsc::channel();
-        let s = Settings { fps: 15.0, ..Settings::default() };
+        let s = Settings {
+            fps: 15.0,
+            ..Settings::default()
+        };
         let mut w = CameraWorker::start(&s, opener, tx, Arc::new(|| {}));
         let first = rx.recv_timeout(Duration::from_secs(20)).unwrap();
-        assert!(matches!(first, CamEvent::Problem(ref m) if m.contains("gibt es nicht")), "{first:?}");
+        assert!(
+            matches!(first, CamEvent::Problem(ref m) if m.contains("gibt es nicht")),
+            "{first:?}"
+        );
         let second = rx.recv_timeout(Duration::from_secs(10)).unwrap();
         assert_eq!(second, CamEvent::Recovered);
         // Vertrag: stop blockiert nie länger als die Wartezeit (eine laufende Erkennung kann auf einem
         // langsamen Build-Rechner selbst Sekunden dauern; danach endet der Thread im Hintergrund).
         let t = Instant::now();
         w.stop(Duration::from_secs(3));
-        assert!(t.elapsed() < Duration::from_millis(3500), "stop darf nicht länger als die Wartezeit blockieren");
+        assert!(
+            t.elapsed() < Duration::from_millis(3500),
+            "stop darf nicht länger als die Wartezeit blockieren"
+        );
     }
 
     #[test]
     fn worker_alarms_on_real_phone_photo() {
         // Läuft nur mit lokalem Testfoto (FG_PHOTO=Foto mit Handy in der Hand), Fotos sind nicht im Repo.
         let Some(phone) = photo() else { return };
-        let empty = Rgb { w: phone.w, h: phone.h, data: vec![40; phone.data.len()] };
+        let empty = Rgb {
+            w: phone.w,
+            h: phone.h,
+            data: vec![40; phone.data.len()],
+        };
         let mut seq = vec![Some(true); 40];
         seq.extend(vec![Some(false); 40]);
         let frames = Arc::new(Mutex::new(std::collections::VecDeque::from(seq)));
         let (p, e) = (phone.clone(), empty.clone());
-        let opener: Opener =
-            Arc::new(move |_| Ok(Box::new(Fake { frames: frames.clone(), phone: p.clone(), empty: e.clone() }) as Box<dyn FrameSource>));
+        let opener: Opener = Arc::new(move |_| {
+            Ok(Box::new(Fake {
+                frames: frames.clone(),
+                phone: p.clone(),
+                empty: e.clone(),
+            }) as Box<dyn FrameSource>)
+        });
         let (tx, rx) = mpsc::channel();
-        let s = Settings { fps: 10.0, grace_seconds: 1.0, clear_seconds: 1.0, ..Settings::default() };
+        let s = Settings {
+            fps: 10.0,
+            grace_seconds: 1.0,
+            clear_seconds: 1.0,
+            ..Settings::default()
+        };
         let mut w = CameraWorker::start(&s, opener, tx, Arc::new(|| {}));
-        assert_eq!(rx.recv_timeout(Duration::from_secs(60)).unwrap(), CamEvent::ViolationStart);
+        assert_eq!(
+            rx.recv_timeout(Duration::from_secs(60)).unwrap(),
+            CamEvent::ViolationStart
+        );
         match rx.recv_timeout(Duration::from_secs(60)).unwrap() {
             CamEvent::ViolationEnd(d) => assert!(d >= 1.0, "{d}"),
             other => panic!("{other:?}"),
@@ -594,18 +726,39 @@ mod tests {
         let Some(phone) = photo() else { return };
         let dir = crate::testutil::TempDir::new();
         let learned = dir.path().join("learned.json");
-        let frames = Arc::new(Mutex::new(std::collections::VecDeque::from(vec![Some(true); 400])));
+        let frames = Arc::new(Mutex::new(std::collections::VecDeque::from(vec![
+            Some(true);
+            400
+        ])));
         let (p, e) = (phone.clone(), phone.clone());
         let f2 = frames.clone();
-        let opener: Opener = Arc::new(move |_| Ok(Box::new(Fake { frames: f2.clone(), phone: p.clone(), empty: e.clone() }) as Box<dyn FrameSource>));
+        let opener: Opener = Arc::new(move |_| {
+            Ok(Box::new(Fake {
+                frames: f2.clone(),
+                phone: p.clone(),
+                empty: e.clone(),
+            }) as Box<dyn FrameSource>)
+        });
         let (tx, rx) = mpsc::channel();
-        let s = Settings { fps: 10.0, grace_seconds: 1.0, clear_seconds: 1.0, learned_path: Some(learned.clone()), ..Settings::default() };
+        let s = Settings {
+            fps: 10.0,
+            grace_seconds: 1.0,
+            clear_seconds: 1.0,
+            learned_path: Some(learned.clone()),
+            ..Settings::default()
+        };
         let mut w = CameraWorker::start(&s, opener.clone(), tx, Arc::new(|| {}));
-        assert_eq!(rx.recv_timeout(Duration::from_secs(60)).unwrap(), CamEvent::ViolationStart);
+        assert_eq!(
+            rx.recv_timeout(Duration::from_secs(60)).unwrap(),
+            CamEvent::ViolationStart
+        );
         w.learn_false_alarm();
         w.snooze(0.5);
         // gleiche Szene geht weiter: kein neuer Alarm
-        assert!(rx.recv_timeout(Duration::from_secs(8)).is_err(), "gelernter Fehlalarm darf nicht wieder alarmieren");
+        assert!(
+            rx.recv_timeout(Duration::from_secs(8)).is_err(),
+            "gelernter Fehlalarm darf nicht wieder alarmieren"
+        );
         w.stop(Duration::from_secs(3));
         assert!(learned.exists());
         // auch nach Neustart (neuer Worker liest learned.json)

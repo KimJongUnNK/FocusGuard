@@ -39,7 +39,10 @@ fn load(p: &Path) -> Option<Saved> {
 
 fn hide_with(tb: &dyn Taskbar, p: &Path) {
     // Schon versteckt (z. B. Fokus läuft nach Neustart weiter): den alten Ursprungswert behalten
-    let mut saved = load(p).unwrap_or_else(|| Saved { reg: tb.reg_get(), windows: false });
+    let mut saved = load(p).unwrap_or_else(|| Saved {
+        reg: tb.reg_get(),
+        windows: false,
+    });
     if let Ok(data) = serde_json::to_vec(&saved) {
         // erst merken, dann ändern: so geht der Ursprungswert bei einem Absturz nicht verloren
         let _ = crate::paths::write_atomic(p, &data);
@@ -111,11 +114,12 @@ mod win {
     use windows::core::{w, HSTRING, PCWSTR};
     use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
     use windows::Win32::System::Registry::{
-        RegDeleteKeyValueW, RegGetValueW, RegSetKeyValueW, HKEY_CURRENT_USER, REG_DWORD, RRF_RT_REG_DWORD,
+        RegDeleteKeyValueW, RegGetValueW, RegSetKeyValueW, HKEY_CURRENT_USER, REG_DWORD,
+        RRF_RT_REG_DWORD,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
-        FindWindowExW, IsWindowVisible, SendMessageTimeoutW, ShowWindow, HWND_BROADCAST, SMTO_ABORTIFHUNG, SW_HIDE, SW_SHOW,
-        WM_SETTINGCHANGE,
+        FindWindowExW, IsWindowVisible, SendMessageTimeoutW, ShowWindow, HWND_BROADCAST,
+        SMTO_ABORTIFHUNG, SW_HIDE, SW_SHOW, WM_SETTINGCHANGE,
     };
 
     const KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced";
@@ -128,14 +132,20 @@ mod win {
         let mut out = Vec::new();
         unsafe {
             if let Ok(tray) = FindWindowExW(None, None, w!("Shell_TrayWnd"), PCWSTR::null()) {
-                if let Ok(notify) = FindWindowExW(Some(tray), None, w!("TrayNotifyWnd"), PCWSTR::null()) {
-                    if let Ok(c) = FindWindowExW(Some(notify), None, w!("TrayClockWClass"), PCWSTR::null()) {
+                if let Ok(notify) =
+                    FindWindowExW(Some(tray), None, w!("TrayNotifyWnd"), PCWSTR::null())
+                {
+                    if let Ok(c) =
+                        FindWindowExW(Some(notify), None, w!("TrayClockWClass"), PCWSTR::null())
+                    {
                         out.push(c);
                     }
                 }
             }
             let mut prev: Option<HWND> = None;
-            while let Ok(sec) = FindWindowExW(None, prev, w!("Shell_SecondaryTrayWnd"), PCWSTR::null()) {
+            while let Ok(sec) =
+                FindWindowExW(None, prev, w!("Shell_SecondaryTrayWnd"), PCWSTR::null())
+            {
                 if let Ok(c) = FindWindowExW(Some(sec), None, w!("ClockButton"), PCWSTR::null()) {
                     out.push(c);
                 }
@@ -193,7 +203,11 @@ mod win {
                         Some(&v as *const u32 as *const _),
                         4,
                     ),
-                    None => RegDeleteKeyValueW(HKEY_CURRENT_USER, &HSTRING::from(KEY), &HSTRING::from(VALUE)),
+                    None => RegDeleteKeyValueW(
+                        HKEY_CURRENT_USER,
+                        &HSTRING::from(KEY),
+                        &HSTRING::from(VALUE),
+                    ),
                 };
             }
             announce();
@@ -269,7 +283,10 @@ mod tests {
         assert_eq!(tb.reg_get(), None);
         assert!(!p.exists());
         // Wert war 1: danach wieder 1
-        let tb = Fake { reg: RefCell::new(Some(1)), ..Default::default() };
+        let tb = Fake {
+            reg: RefCell::new(Some(1)),
+            ..Default::default()
+        };
         hide_with(&tb, &p);
         restore_with(&tb, &p);
         assert_eq!(tb.reg_get(), Some(1));
@@ -279,7 +296,10 @@ mod tests {
     fn hiding_twice_keeps_the_original_value() {
         // z. B. Fokus läuft nach einem Absturz weiter und blendet nochmal aus
         let (_d, p) = tmp();
-        let tb = Fake { reg: RefCell::new(Some(1)), ..Default::default() };
+        let tb = Fake {
+            reg: RefCell::new(Some(1)),
+            ..Default::default()
+        };
         hide_with(&tb, &p);
         hide_with(&tb, &p);
         restore_with(&tb, &p);
@@ -289,7 +309,10 @@ mod tests {
     #[test]
     fn windows10_clock_window_comes_back_and_is_rehidden() {
         let (_d, p) = tmp();
-        let tb = Fake { has_windows: true, ..Default::default() };
+        let tb = Fake {
+            has_windows: true,
+            ..Default::default()
+        };
         hide_with(&tb, &p);
         assert!(*tb.windows_hidden.borrow());
         // Explorer neu gestartet: Uhr wieder sichtbar
@@ -308,7 +331,10 @@ mod tests {
     #[test]
     fn restore_without_state_changes_nothing() {
         let (_d, p) = tmp();
-        let tb = Fake { reg: RefCell::new(Some(0)), ..Default::default() }; // vom Nutzer selbst ausgeblendet
+        let tb = Fake {
+            reg: RefCell::new(Some(0)),
+            ..Default::default()
+        }; // vom Nutzer selbst ausgeblendet
         restore_with(&tb, &p);
         assert_eq!(tb.reg_get(), Some(0));
     }

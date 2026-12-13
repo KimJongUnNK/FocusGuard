@@ -6,19 +6,56 @@ use std::path::{Path, PathBuf};
 use crate::paths::{data_dir, write_atomic};
 
 pub const DEFAULT_BLOCKLIST: &[&str] = &[
-    "youtube.com", "youtu.be", "instagram.com", "tiktok.com", "facebook.com", "x.com", "twitter.com",
-    "reddit.com", "snapchat.com", "twitch.tv", "netflix.com", "primevideo.com", "disneyplus.com", "threads.net",
-    "pinterest.com", "9gag.com", "bsky.app",
+    "youtube.com",
+    "youtu.be",
+    "instagram.com",
+    "tiktok.com",
+    "facebook.com",
+    "x.com",
+    "twitter.com",
+    "reddit.com",
+    "snapchat.com",
+    "twitch.tv",
+    "netflix.com",
+    "primevideo.com",
+    "disneyplus.com",
+    "threads.net",
+    "pinterest.com",
+    "9gag.com",
+    "bsky.app",
 ];
 
 /// 2.15.2: Streaming und restliche Social-Media-Seiten kommen auch in gespeicherte Lernen-Listen.
-const LEARN_ADDED_3: &[&str] = &["netflix.com", "primevideo.com", "disneyplus.com", "threads.net", "pinterest.com", "9gag.com", "bsky.app"];
+const LEARN_ADDED_3: &[&str] = &[
+    "netflix.com",
+    "primevideo.com",
+    "disneyplus.com",
+    "threads.net",
+    "pinterest.com",
+    "9gag.com",
+    "bsky.app",
+];
 
 /// Schneidefokus: nur Ablenkung (Social Media, Streaming). Recherche-Seiten, Cloud, Stock-Footage bleiben offen.
 pub const DEFAULT_CUT_BLOCKLIST: &[&str] = &[
-    "youtube.com", "youtu.be", "netflix.com", "instagram.com", "tiktok.com", "facebook.com", "x.com", "twitter.com",
-    "threads.net", "reddit.com", "snapchat.com", "twitch.tv", "pinterest.com", "primevideo.com", "disneyplus.com",
-    "9gag.com", "linkedin.com", "bsky.app",
+    "youtube.com",
+    "youtu.be",
+    "netflix.com",
+    "instagram.com",
+    "tiktok.com",
+    "facebook.com",
+    "x.com",
+    "twitter.com",
+    "threads.net",
+    "reddit.com",
+    "snapchat.com",
+    "twitch.tv",
+    "pinterest.com",
+    "primevideo.com",
+    "disneyplus.com",
+    "9gag.com",
+    "linkedin.com",
+    "bsky.app",
 ];
 
 /// Mega-Fokus: erlaubte Apps ab Werk (SpotiFast ist ein Spotify-Client)
@@ -27,7 +64,14 @@ pub const DEFAULT_MEGA_BRAVE_URL: &str = "https://claude.ai/artifact/DyBRimJKoa8
 pub const DEFAULT_MEGA_APPS: &[&str] = &["claude", "spotify", "spotifast", "brave"];
 /// Mega-Fokus beim Schneiden: dazu Filmora. "wondershare" deckt auch Filmoras Hilfsprogramme ab
 /// (Export, Player, Updater heißen alle "Wondershare …").
-pub const DEFAULT_MEGA_CUT_APPS: &[&str] = &["claude", "spotify", "spotifast", "brave", "filmora", "wondershare"];
+pub const DEFAULT_MEGA_CUT_APPS: &[&str] = &[
+    "claude",
+    "spotify",
+    "spotifast",
+    "brave",
+    "filmora",
+    "wondershare",
+];
 
 /// Fokus-Art: bestimmt Sperrliste, Apps und Texte ("Weiter lernen!" / "Weiter schneiden!").
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -86,7 +130,8 @@ fn valid_label(l: &str) -> bool {
     let b = l.as_bytes();
     !b.is_empty()
         && b.len() <= 63
-        && b.iter().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == b'-')
+        && b.iter()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == b'-')
         && b[0] != b'-'
         && b[b.len() - 1] != b'-'
 }
@@ -221,6 +266,11 @@ pub struct Settings {
     /// Name der Datei, aus der der eigene Fertig-Ton stammt (nur zur Anzeige)
     #[serde(default)]
     pub finish_custom_name: String,
+    /// Gewählter Ausschnitt des eigenen Tons (Start, Länge in Millisekunden; 0 = noch keiner)
+    #[serde(default)]
+    pub finish_custom_start_ms: u32,
+    #[serde(default)]
+    pub finish_custom_len_ms: u32,
     /// So lange läuft der Fertig-Ton: 0 = einmal, Sekunden, `alarm::UNTIL_CLICK` = bis zum Klick
     pub finish_secs: u32,
     /// Stand der Erkennungs-Abstimmung dieser Datei. Ältere Dateien bekommen beim Laden
@@ -236,10 +286,19 @@ impl Default for Settings {
     fn default() -> Self {
         Settings {
             blocklist: DEFAULT_BLOCKLIST.iter().map(|s| s.to_string()).collect(),
-            app_blocklist: crate::apps::DEFAULT_APPS.iter().map(|s| s.to_string()).collect(),
+            app_blocklist: crate::apps::DEFAULT_APPS
+                .iter()
+                .map(|s| s.to_string())
+                .collect(),
             profile: Profile::Lernen,
-            cut_blocklist: DEFAULT_CUT_BLOCKLIST.iter().map(|s| s.to_string()).collect(),
-            cut_app_blocklist: crate::apps::DEFAULT_APPS.iter().map(|s| s.to_string()).collect(),
+            cut_blocklist: DEFAULT_CUT_BLOCKLIST
+                .iter()
+                .map(|s| s.to_string())
+                .collect(),
+            cut_app_blocklist: crate::apps::DEFAULT_APPS
+                .iter()
+                .map(|s| s.to_string())
+                .collect(),
             camera_index: 0,
             camera_on: true,
             last_duration_min: 45,
@@ -263,10 +322,15 @@ impl Default for Settings {
             hide_clock: true,
             mega: false,
             mega_apps: DEFAULT_MEGA_APPS.iter().map(|s| s.to_string()).collect(),
-            mega_cut_apps: DEFAULT_MEGA_CUT_APPS.iter().map(|s| s.to_string()).collect(),
+            mega_cut_apps: DEFAULT_MEGA_CUT_APPS
+                .iter()
+                .map(|s| s.to_string())
+                .collect(),
             mega_brave_url: DEFAULT_MEGA_BRAVE_URL.to_string(),
             finish_sound: crate::alarm::Sound::Pling,
             finish_custom_name: String::new(),
+            finish_custom_start_ms: 0,
+            finish_custom_len_ms: 0,
             finish_secs: 0,
             tuning: TUNING,
             learned_path: None,
@@ -324,7 +388,12 @@ impl Settings {
     }
     /// Alle Seiten beider Fokus-Arten (fürs https-Zertifikat: einmal einrichten, für beide gültig).
     pub fn all_sites(&self) -> Vec<String> {
-        let mut v: Vec<String> = self.blocklist.iter().chain(self.cut_blocklist.iter()).cloned().collect();
+        let mut v: Vec<String> = self
+            .blocklist
+            .iter()
+            .chain(self.cut_blocklist.iter())
+            .cloned()
+            .collect();
         v.sort();
         v.dedup();
         v
@@ -361,7 +430,10 @@ impl Settings {
                 }
             }
         }
-        if !(self.mega_brave_url.is_empty() || self.mega_brave_url.starts_with("https://") || self.mega_brave_url.starts_with("http://")) {
+        if !(self.mega_brave_url.is_empty()
+            || self.mega_brave_url.starts_with("https://")
+            || self.mega_brave_url.starts_with("http://"))
+        {
             self.mega_brave_url = d.mega_brave_url.clone(); // nur echte Web-Adressen an Brave geben
         }
         if self.tuning < 1 {
@@ -412,20 +484,38 @@ mod tests {
     #[test]
     fn profiles_have_own_lists_and_old_settings_stay_learn() {
         // alte settings.json ohne Profil-Felder: alles bleibt Lernen, Schneiden bekommt die Vorgabe
-        let old: Settings = serde_json::from_str(r#"{"blocklist": ["example.com"], "app_blocklist": ["whatsapp"]}"#).unwrap();
+        let old: Settings = serde_json::from_str(
+            r#"{"blocklist": ["example.com"], "app_blocklist": ["whatsapp"]}"#,
+        )
+        .unwrap();
         let mut s = old.clone();
         s.sanitize();
         assert_eq!(s.profile, Profile::Lernen);
         assert_eq!(s.sites()[0], "example.com", "eigene Einträge bleiben vorne");
-        assert!(s.sites().contains(&"netflix.com".to_string()), "Streaming kommt dazu (2.15.2)");
+        assert!(
+            s.sites().contains(&"netflix.com".to_string()),
+            "Streaming kommt dazu (2.15.2)"
+        );
         assert!(s.cut_blocklist.contains(&"netflix.com".to_string()));
         s.profile = Profile::Schneiden;
-        assert!(s.sites().contains(&"youtube.com".to_string()) && !s.sites().contains(&"example.com".to_string()));
+        assert!(
+            s.sites().contains(&"youtube.com".to_string())
+                && !s.sites().contains(&"example.com".to_string())
+        );
         s.sites_mut().push("vimeo.com".into());
-        assert!(s.cut_blocklist.contains(&"vimeo.com".to_string()) && !s.blocklist.contains(&"vimeo.com".to_string()));
+        assert!(
+            s.cut_blocklist.contains(&"vimeo.com".to_string())
+                && !s.blocklist.contains(&"vimeo.com".to_string())
+        );
         let all = s.all_sites();
-        assert!(all.contains(&"example.com".to_string()) && all.contains(&"netflix.com".to_string()));
-        assert_eq!(all.iter().filter(|d| *d == "youtube.com").count(), 1, "keine Doppelten");
+        assert!(
+            all.contains(&"example.com".to_string()) && all.contains(&"netflix.com".to_string())
+        );
+        assert_eq!(
+            all.iter().filter(|d| *d == "youtube.com").count(),
+            1,
+            "keine Doppelten"
+        );
         // Profil wird gespeichert und wieder gelesen
         let j = serde_json::to_string(&s).unwrap();
         assert!(j.contains(r#""profile":"schneiden""#), "{j}");
@@ -455,8 +545,14 @@ mod tests {
 
     #[test]
     fn expands_subdomains_without_duplicates() {
-        assert_eq!(expand_domain("example.org"), ["example.org", "www.example.org", "m.example.org"]);
-        assert_eq!(normalize_blocklist(&["YouTube.com", "https://youtube.com/x", "bad"]), ["youtube.com"]);
+        assert_eq!(
+            expand_domain("example.org"),
+            ["example.org", "www.example.org", "m.example.org"]
+        );
+        assert_eq!(
+            normalize_blocklist(&["YouTube.com", "https://youtube.com/x", "bad"]),
+            ["youtube.com"]
+        );
         let all = expand_all(&["youtube.com", "youtube.com"]);
         assert_eq!(all.len(), 7);
     }
@@ -469,22 +565,35 @@ mod tests {
         // Datei von 2.10: alte Standardwerte, kein "tuning"
         std::fs::write(&p, br#"{"phone_score": 0.35, "grace_seconds": 2.0}"#).unwrap();
         let l = Settings::load_from(&p);
-        assert_eq!((l.phone_score, l.grace_seconds, l.tuning), (0.40, 4.0, TUNING));
+        assert_eq!(
+            (l.phone_score, l.grace_seconds, l.tuning),
+            (0.40, 4.0, TUNING)
+        );
         assert!(l.camera_on, "Kamera bleibt standardmäßig an");
         // selbst eingestellte Werte bleiben
         std::fs::write(&p, br#"{"phone_score": 0.6, "grace_seconds": 1.0}"#).unwrap();
         let l = Settings::load_from(&p);
         assert_eq!((l.phone_score, l.grace_seconds), (0.6, 1.0));
         // Brave kommt in beide Mega-Listen, auch in gespeicherte von 2.14
-        assert!(l.mega_apps.contains(&"brave".to_string()) && l.mega_cut_apps.contains(&"brave".to_string()));
-        std::fs::write(&p, br#"{"tuning": 1, "mega_apps": ["claude"], "mega_cut_apps": ["claude", "filmora"]}"#).unwrap();
+        assert!(
+            l.mega_apps.contains(&"brave".to_string())
+                && l.mega_cut_apps.contains(&"brave".to_string())
+        );
+        std::fs::write(
+            &p,
+            br#"{"tuning": 1, "mega_apps": ["claude"], "mega_cut_apps": ["claude", "filmora"]}"#,
+        )
+        .unwrap();
         let m = Settings::load_from(&p);
         assert_eq!(m.mega_apps, ["claude", "brave"]);
         assert_eq!(m.mega_cut_apps, ["claude", "filmora", "brave"]);
         // Netflix & Co. kommen in die Lernen-Liste (2.15.2)
         std::fs::write(&p, br#"{"tuning": 2, "blocklist": ["youtube.com"]}"#).unwrap();
         let n = Settings::load_from(&p);
-        assert!(n.blocklist.contains(&"netflix.com".to_string()) && n.blocklist.contains(&"youtube.com".to_string()));
+        assert!(
+            n.blocklist.contains(&"netflix.com".to_string())
+                && n.blocklist.contains(&"youtube.com".to_string())
+        );
         assert!(n.cut_blocklist.contains(&"netflix.com".to_string()));
         // nach dem Speichern wird nichts mehr umgestellt
         let mut l = Settings::load_from(&p);
@@ -499,12 +608,20 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("fg-cfg-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let p = dir.join("settings.json");
-        let s = Settings { last_duration_min: 52, blocklist: vec!["https://www.example.com/a".into()], ..Default::default() };
+        let s = Settings {
+            last_duration_min: 52,
+            blocklist: vec!["https://www.example.com/a".into()],
+            ..Default::default()
+        };
         s.save_to(&p).unwrap();
         let l = Settings::load_from(&p);
         assert_eq!(l.last_duration_min, 52);
         assert_eq!(l.blocklist, ["example.com"]);
-        std::fs::write(&p, br#"{"last_duration_min": 9999, "fps": -1, "blocklist": ["kaputt"], "neu": 1}"#).unwrap();
+        std::fs::write(
+            &p,
+            br#"{"last_duration_min": 9999, "fps": -1, "blocklist": ["kaputt"], "neu": 1}"#,
+        )
+        .unwrap();
         let l = Settings::load_from(&p);
         assert_eq!(l.last_duration_min, 1440);
         assert_eq!(l.fps, Settings::default().fps);

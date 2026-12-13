@@ -240,6 +240,46 @@ export const SOUND_NAMES = { pling: "Pling", glocke: "Glocke", gong: "Gong", mar
 /** Eigener Ton: längstes Stück, das gespielt wird (wie in der App), und größte Datei */
 export const CUSTOM_MAX_SECS = 30;
 export const CUSTOM_MAX_BYTES = 15 * 1024 * 1024;
+/** Wählbare Längen für den Ausschnitt des eigenen Tons (Sekunden) */
+export const CLIP_LENGTHS = [5, 10, 20, 30];
+
+/** Ausschnitt auf die Datei begrenzen: [start, länge] */
+export function clampClip(total, start, len) {
+  const l = Math.max(0.1, Math.min(len, total));
+  const s = Math.min(Math.max(0, start), Math.max(0, total - l));
+  return [s, l];
+}
+
+/** Lautstärke-Verlauf (RMS) für die Wellenform: n Werte 0..1 */
+export function peaksOf(samples, n) {
+  const per = Math.max(1, Math.floor(samples.length / n));
+  const out = new Array(n).fill(0);
+  let max = 1e-9;
+  for (let i = 0; i < n; i++) {
+    const a = Math.min(samples.length, i * per), b = Math.min(samples.length, (i + 1) * per);
+    let sq = 0;
+    for (let k = a; k < b; k++) sq += samples[k] * samples[k];
+    out[i] = Math.sqrt(sq / Math.max(1, b - a));
+    max = Math.max(max, out[i]);
+  }
+  return out.map((v) => v / max);
+}
+
+/** Vorschlag: wo die Datei über `len` Sekunden am lautesten ist (meist der Refrain). Wie in der App. */
+export function loudestStart(samples, rate, len) {
+  const total = samples.length / rate;
+  if (total <= len) return 0;
+  const n = Math.ceil(total);
+  const p = peaksOf(samples, n);
+  const w = Math.min(n, Math.max(1, Math.round(len)));
+  let best = 0, bestSum = -1;
+  for (let i = 0; i + w <= n; i++) {
+    let sum = 0;
+    for (let k = i; k < i + w; k++) sum += p[k];
+    if (sum > bestSum) { bestSum = sum; best = i; }
+  }
+  return clampClip(total, (best * total) / n, len)[0];
+}
 export const DURATIONS = [[0, "Einmal"], [5, "5 s"], [10, "10 s"], [30, "30 s"], [60, "1 Min."], [-1, "Bis ich klicke"]];
 
 function render(total, notes) {
@@ -321,7 +361,7 @@ export function soundSamples(name) {
 
 // ---------- Gespeicherter Zustand ----------
 
-export const DEFAULT_SETTINGS = { minutes: 45, profile: "lernen", sound: "pling", soundSecs: 0, phoneMode: true, customName: "" };
+export const DEFAULT_SETTINGS = { minutes: 45, profile: "lernen", sound: "pling", soundSecs: 0, phoneMode: true, customName: "", customStart: 0, customLen: 20 };
 
 /** Gespeichertes einlesen und alles Unsinnige durch Vorgaben ersetzen. */
 export function sanitizeSettings(raw) {
@@ -333,6 +373,8 @@ export function sanitizeSettings(raw) {
   if (!DURATIONS.some(([v]) => v === s.soundSecs)) s.soundSecs = DEFAULT_SETTINGS.soundSecs;
   s.phoneMode = s.phoneMode !== false;
   s.customName = typeof s.customName === "string" ? s.customName.slice(0, 120) : "";
+  s.customStart = Number.isFinite(s.customStart) && s.customStart >= 0 ? s.customStart : 0;
+  s.customLen = Number.isFinite(s.customLen) && s.customLen > 0 ? Math.min(s.customLen, CUSTOM_MAX_SECS) : 20;
   return s;
 }
 

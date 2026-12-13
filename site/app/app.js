@@ -132,8 +132,57 @@ function startFocus() {
   ensureAudio(); // iOS: Ton nur nach einem Tipp freigeschaltet
   session = L.startSession(now(), settings.minutes, settings.profile);
   saveSession();
-  if (settings.phoneMode) keepAwake(true);
+  if (settings.phoneMode) {
+    keepAwake(true);
+    askNotify();
+  }
   render();
+}
+
+// ---------- Mitteilung beim Verlassen (Handy-Modus) ----------
+// Ins Dynamic Island dürfen nur echte App-Store-Apps (Live Activities). Eine Mitteilung beim Verlassen geht:
+// auf iPhone/iPad nur, wenn Focus Guard auf dem Home-Bildschirm liegt (Apple-Regel), am Android-Handy immer.
+
+let swReg = null;
+const canNotify = () => "Notification" in window && "serviceWorker" in navigator;
+
+/** Beim Start fragen (muss direkt auf einen Tipp folgen, sonst lehnt iOS ab). Nur einmal. */
+function askNotify() {
+  if (!canNotify() || Notification.permission !== "default") return;
+  try {
+    const r = Notification.requestPermission();
+    if (r && r.catch) r.catch(() => {});
+  } catch {
+    /* alter Browser */
+  }
+}
+
+function notifyLeft() {
+  if (!swReg || !canNotify() || Notification.permission !== "granted" || !session) return;
+  const rem = L.fmtClock(L.remaining(session, now()));
+  const was = session.profile === "schneiden" ? "Schneiden" : "Lernen";
+  try {
+    swReg
+      .showNotification("Zurück zu Focus Guard!", {
+        body: `Noch ${rem} ${was}. Du bist gerade raus, das zählt.`,
+        tag: "fg-raus",
+        renotify: true,
+        icon: "icon-192.png",
+        badge: "icon-192.png",
+        data: { url: location.href },
+      })
+      .catch(() => {});
+  } catch {
+    /* nicht erlaubt */
+  }
+}
+
+function clearNotify() {
+  if (!swReg || !swReg.getNotifications) return;
+  swReg
+    .getNotifications({ tag: "fg-raus" })
+    .then((ns) => ns.forEach((n) => n.close()))
+    .catch(() => {});
 }
 
 function doFinish(reason, note = "") {
@@ -186,11 +235,14 @@ document.addEventListener("visibilitychange", () => {
   const t = now();
   if (document.visibilityState === "hidden") {
     if (session && settings.phoneMode) {
+      const wasIn = session.leftAt == null && session.pausedAt == null;
       session = L.leave(session, t);
       saveSession();
+      if (wasIn && session.leftAt != null) notifyLeft(); // sofort, solange die Seite noch kurz läuft
     }
     return;
   }
+  clearNotify();
   if (session) {
     const wasOver = L.expired(session, t);
     const r = L.back(session, t);
@@ -546,7 +598,13 @@ $("installZu").addEventListener("click", () => {
 
 // Offline: App-Dateien zwischenspeichern
 if ("serviceWorker" in navigator && location.protocol !== "file:") {
-  navigator.serviceWorker.register("sw.js").catch(() => {});
+  navigator.serviceWorker
+    .register("sw.js")
+    .then(() => navigator.serviceWorker.ready)
+    .then((r) => {
+      swReg = r; // schon bereit halten: beim Verlassen bleibt keine Zeit zum Warten
+    })
+    .catch(() => {});
 }
 
 // ---------- Los ----------

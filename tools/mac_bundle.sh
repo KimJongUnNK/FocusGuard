@@ -32,5 +32,10 @@ codesign --verify --deep --strict "$APP"
 mkdir dist/dmg
 cp -R "$APP" dist/dmg/
 ln -s /Applications dist/dmg/Programme
-hdiutil create -volname "Focus Guard" -srcfolder dist/dmg -ov -format UDZO dist/FocusGuard.dmg >/dev/null
+# Größe selbst vorgeben: hdiutil schätzt bei -srcfolder manchmal zu knapp ("No space left on device").
+# Inhalt + 30 % + 20 MB Reserve; komprimiert (UDZO) wird die fertige Datei trotzdem klein.
+df -h . | tail -1
+size_mb=$(( $(du -sm dist/dmg | cut -f1) * 13 / 10 + 20 ))
+echo "dmg: ${size_mb} MB"
+hdiutil create -volname "Focus Guard" -srcfolder dist/dmg -size "${size_mb}m" -fs HFS+ -ov -format UDZO dist/FocusGuard.dmg >/dev/null
 ls -la dist

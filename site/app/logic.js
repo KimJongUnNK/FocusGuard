@@ -238,10 +238,12 @@ export const RATE = 22050;
 export const SOUNDS = ["pling", "glocke", "gong", "marimba", "fanfare", "wecker", "eigen", "aus"];
 export const SOUND_NAMES = { pling: "Pling", glocke: "Glocke", gong: "Gong", marimba: "Marimba", fanfare: "Fanfare", wecker: "Wecker", eigen: "Eigener Ton", aus: "Aus" };
 /** Eigener Ton: längstes Stück, das gespielt wird (wie in der App), und größte Datei */
-export const CUSTOM_MAX_SECS = 30;
+export const CUSTOM_MAX_SECS = 120;
 export const CUSTOM_MAX_BYTES = 15 * 1024 * 1024;
 /** Wählbare Längen für den Ausschnitt des eigenen Tons (Sekunden) */
-export const CLIP_LENGTHS = [5, 10, 20, 30];
+export const CLIP_LENGTHS = [5, 10, 20, 30, 60, 120];
+/** "20 s", "1 Min.", "2 Min." */
+export const clipLabel = (l) => (l < 60 ? `${l} s` : `${l / 60} Min.`);
 
 /** Ausschnitt auf die Datei begrenzen: [start, länge] */
 export function clampClip(total, start, len) {

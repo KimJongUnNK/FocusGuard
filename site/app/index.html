@@ -107,9 +107,9 @@
       <div class="eigen-zeile">
         <button class="chip" type="button" id="tonDatei">Eigene Datei …</button>
         <button class="chip" type="button" id="tonClip" hidden>Ausschnitt ändern …</button>
-        <span class="klein muted" id="tonDateiName">MP3, M4A, WAV · bis 30 s</span>
+        <span class="klein muted" id="tonDateiName">MP3, M4A, WAV, AIFF</span>
       </div>
-      <input type="file" id="tonDateiFeld" accept="audio/*,.mp3,.m4a,.m4r,.wav,.aac,.ogg,.flac" hidden>
+      <input type="file" id="tonDateiFeld" accept="audio/*,.mp3,.m4a,.m4r,.wav,.aiff,.aif,.aifc,.aac,.ogg,.flac" hidden>
     </div>
     <div>
       <p class="abschnitt">Wie lange</p>
@@ -126,7 +126,7 @@
 <dialog id="dlgClip" aria-labelledby="clipTitel">
   <h2 id="clipTitel">Ausschnitt wählen</h2>
   <p class="clip-name" id="clipName"></p>
-  <p class="klein muted">Zieh das helle Fenster auf die Stelle, die spielen soll, wenn der Fokus fertig ist.</p>
+  <p class="klein muted">Zieh das helle Fenster auf die Stelle, die spielen soll, wenn der Fokus fertig ist. Leertaste: anhören / stoppen.</p>
   <canvas id="clipWelle" aria-label="Wellenform: Fenster ziehen, um den Ausschnitt zu wählen"></canvas>
   <div class="clip-zeit"><b id="clipVon">0:00</b><span class="muted" id="clipGesamt"></span><b id="clipBis">0:20</b></div>
   <div class="chips" id="clipLaengen" aria-label="Länge"></div>

@@ -160,7 +160,10 @@ test("Gespeichertes wird geprüft", () => {
   assert.equal(s.soundSecs, 0);
   assert.equal(s.phoneMode, false);
   assert.equal(L.sanitizeSettings({ customStart: -3, customLen: 999 }).customStart, 0);
-  assert.equal(L.sanitizeSettings({ customLen: 999 }).customLen, 30);
+  assert.equal(L.sanitizeSettings({ customLen: 999 }).customLen, 120);
+  assert.equal(L.sanitizeSettings({ customLen: 90 }).customLen, 90);
+  assert.equal(L.clipLabel(20), "20 s");
+  assert.equal(L.clipLabel(120), "2 Min.");
   assert.equal(L.sanitizeSession({ start: 5, end: 1 }), null);
   assert.equal(L.sanitizeSession("kaputt"), null);
   const ok = L.sanitizeSession({ start: 1, end: 601, plannedMin: 10, leaves: [{ at: 2, secs: 5 }, "x"] });

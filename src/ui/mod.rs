@@ -669,12 +669,15 @@ impl FocusApp {
             Dialog::Sound { sound, secs, clip } => {
                 // Ausschnitt des eigenen Tons wählen: eigene Ansicht im selben Fenster
                 if let Some(ed) = clip {
-                    match dialogs::clip_editor(ui, ed) {
+                    let playing = self.ctl.alarm.playing && self.ctl.violation_secs().is_none();
+                    match dialogs::clip_editor(ui, ed, playing) {
                         dialogs::ClipAction::None => {}
+                        // Anhören / Stopp (auch per Leertaste)
+                        dialogs::ClipAction::Preview if playing => self.ctl.alarm.stop(),
                         dialogs::ClipAction::Preview => {
                             if let (Some(src), true) = (ed.source(), self.ctl.violation_secs().is_none()) {
                                 match src.write_preview(ed.start, ed.len) {
-                                    Ok(p) => self.ctl.alarm.play_file(&p),
+                                    Ok(p) => self.ctl.alarm.play_file(&p, src.clamp(ed.start, ed.len).1),
                                     Err(e) => self.ctl.notices.push(Notice::Error("Vorschau".into(), e)),
                                 }
                             }
@@ -696,8 +699,9 @@ impl FocusApp {
                                         st.finish_sound = crate::alarm::Sound::Eigen; // gleich als Fertig-Ton
                                         self.ctl.save_settings();
                                         *sound = crate::alarm::Sound::Eigen;
+                                        // bestätigt = fertig: nichts spielt weiter
                                         if self.ctl.violation_secs().is_none() {
-                                            self.ctl.alarm.play_sound(crate::alarm::Sound::Eigen, 0);
+                                            self.ctl.alarm.stop();
                                         }
                                         *clip = None;
                                     }
@@ -771,6 +775,10 @@ impl FocusApp {
         });
         if keep && (esc || resp.backdrop_response.clicked()) {
             keep = false;
+            // Fertig-Ton-Fenster per Esc / Klick daneben zu: Vorschau sofort aus
+            if matches!(d, Dialog::Sound { .. }) && self.ctl.violation_secs().is_none() {
+                self.ctl.alarm.stop();
+            }
             if let Dialog::HttpsConsent { then_start } = d {
                 // wie "Später"
                 self.ctl.settings.https_prompted = true;
@@ -1878,7 +1886,7 @@ fn pick_audio_file() -> Option<std::path::PathBuf> {
             .set_title("Eigener Fertig-Ton")
             .add_filter(
                 "Audio",
-                &["mp3", "m4a", "aac", "wav", "flac", "ogg", "oga", "m4r"],
+                &["mp3", "m4a", "aac", "wav", "aiff", "aif", "aifc", "flac", "ogg", "oga", "m4r"],
             )
             .pick_file()
     }

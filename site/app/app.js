@@ -108,7 +108,7 @@ async function takeCustom(file) {
   try {
     buf = await c.decodeAudioData(data.slice(0));
   } catch {
-    return "Diese Datei kann der Browser nicht abspielen. Geht: MP3, M4A, WAV.";
+    return "Diese Datei kann der Browser nicht abspielen. Geht: MP3, M4A, WAV, AIFF (AIFF nur in Safari).";
   }
   if (!buf || buf.duration < 0.1) return "Die Datei ist leer oder zu kurz.";
   try {
@@ -158,6 +158,10 @@ function playSound(name, secs) {
   src.connect(c.destination);
   if (src.loop) src.start(0, from);
   else src.start(0, from, len);
+  src.onended = () => {
+    if (playing === src) playing = null;
+    if (typeof updateClipButton === "function") updateClipButton();
+  };
   playing = src;
   chimeUntilClick = secs === -1;
   if (secs > 0) stopTimer = setTimeout(stopSound, secs * 1000);
@@ -565,7 +569,7 @@ function renderTon() {
   }
   $("tonDatei").textContent = settings.customName ? "Andere Datei …" : "Eigene Datei …";
   $("tonClip").hidden = !settings.customName;
-  $("tonDateiName").textContent = settings.customName ? `Eigener Ton: ${settings.customName}` : "MP3, M4A, WAV · bis 30 s";
+  $("tonDateiName").textContent = settings.customName ? `Eigener Ton: ${settings.customName}` : "MP3, M4A, WAV, AIFF";
   for (const b of $("tonDauer").children) {
     b.classList.toggle("an", Number(b.dataset.secs) === tonWahl.secs);
     b.disabled = tonWahl.sound === "aus";
@@ -671,7 +675,7 @@ function drawClip() {
   $("clipBis").textContent = mmss(clip.start + clip.len);
   for (const b of $("clipLaengen").children) {
     const l = Number(b.dataset.len);
-    b.disabled = l > total + 0.5;
+    // länger als das Lied geht auch: dann eben bis zum Ende
     b.classList.toggle("an", Math.abs(clip.len - Math.min(l, total)) < 0.05);
   }
 }
@@ -681,7 +685,7 @@ for (const l of L.CLIP_LENGTHS) {
   b.type = "button";
   b.className = "chip";
   b.dataset.len = String(l);
-  b.textContent = `${l} s`;
+  b.textContent = L.clipLabel(l);
   b.addEventListener("click", () => {
     const mid = clip.start + clip.len / 2;
     [clip.start, clip.len] = L.clampClip(customBuf.duration, mid - l / 2, l);
@@ -715,23 +719,40 @@ for (const ev of ["pointerup", "pointercancel"]) {
     $("clipWelle").classList.remove("zieht");
   });
 }
-$("clipHoeren").addEventListener("click", () => {
-  clipOverride = [clip.start, clip.len];
-  playSound("eigen", 0);
-  clipOverride = null;
+// Anhören / Stopp (Knopf oder Leertaste)
+function updateClipButton() {
+  $("clipHoeren").textContent = playing && $("dlgClip").open ? "Stopp" : "Anhören";
+}
+function toggleClipPreview() {
+  if (playing) {
+    stopSound();
+  } else {
+    clipOverride = [clip.start, clip.len];
+    playSound("eigen", 0);
+    clipOverride = null;
+  }
+  updateClipButton();
+}
+$("clipHoeren").addEventListener("click", toggleClipPreview);
+$("dlgClip").addEventListener("keydown", (e) => {
+  if (e.key === " " || e.code === "Space") {
+    e.preventDefault(); // sonst löst die Leertaste zusätzlich den fokussierten Knopf aus
+    toggleClipPreview();
+  }
 });
 $("clipOk").addEventListener("click", () => {
   settings.customStart = clip.start;
   settings.customLen = clip.len;
   settings.sound = "eigen"; // wer einen Ausschnitt übernimmt, will ihn als Fertig-Ton
   saveSettings();
+  stopSound(); // bestätigt = fertig: nichts spielt weiter
   $("dlgClip").close();
   tonWahl.sound = "eigen";
   renderTon();
-  playSound("eigen", 0);
 });
 $("dlgClip").addEventListener("close", () => {
-  if (!$("dlgTon").open) stopSound();
+  stopSound(); // Editor zu (auch per Esc / daneben tippen): Vorschau aus
+  updateClipButton();
 });
 window.addEventListener("resize", () => {
   if ($("dlgClip").open) drawClip();

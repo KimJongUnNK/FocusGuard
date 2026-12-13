@@ -176,12 +176,12 @@ Erlaubte Apps stehen in `settings.json` unter `mega_apps` (Lernen) und `mega_cut
 <summary><b>Kann ich den Fertig-Ton ändern?</b></summary>
 
 Ja: **Fertig-Ton** unten auf dem Startbildschirm (oder im Tray/in der Menüleiste). Sechs Töne (Pling, Glocke, Gong, Marimba,
-Fanfare, Wecker), **Aus** oder dein **eigener Ton**: **Eigene Datei …** und eine MP3, M4A, WAV, FLAC oder OGG wählen (auch
+Fanfare, Wecker), **Aus** oder dein **eigener Ton**: **Eigene Datei …** und eine MP3, M4A, WAV, AIFF, FLAC oder OGG wählen (auch
 iPhone-Klingeltöne .m4r). Danach wählst du den **Ausschnitt**: Wellenform mit hellem Fenster, auf die Stelle ziehen,
-die spielen soll, Länge 5, 10, 20 oder 30 s, **Anhören**, **Übernehmen**. Vorgeschlagen wird der lauteste Teil (meist der Refrain).
+die spielen soll, Länge 5 s bis 2 Min. (ist das Lied kürzer, bis zum Ende), **Anhören** (oder Leertaste), **Übernehmen**. Vorgeschlagen wird der lauteste Teil (meist der Refrain).
 Später ändern: **Ausschnitt ändern …**. Klick = anhören. Dazu wie lange: einmal, 5 s, 10 s,
 30 s, 1 Min. oder bis du klickst. Das Fertig-Fenster wegklicken macht ihn sofort aus. In der Web-App geht der eigene Ton genauso
-(MP3, M4A, WAV), er bleibt nur auf deinem Gerät.
+(MP3, M4A, WAV, AIFF in Safari), er bleibt nur auf deinem Gerät.
 </details>
 
 <details>

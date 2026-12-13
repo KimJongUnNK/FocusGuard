@@ -1,6 +1,6 @@
 //! Alarm-Ton: 1-s-Sirene (880/660 Hz) im Speicher, in Dauerschleife über Windows PlaySound.
 //! Fertig-Töne: sechs zur Auswahl, alle hier erzeugt (keine Sound-Dateien in der exe), plus ein eigener Ton
-//! aus einer Datei (MP3, M4A, WAV, FLAC, OGG), der beim Auswählen in WAV umgewandelt wird.
+//! aus einer Datei (MP3, M4A, WAV, AIFF, FLAC, OGG), der beim Auswählen in WAV umgewandelt wird.
 
 use serde::{Deserialize, Serialize};
 use std::f64::consts::PI;
@@ -80,7 +80,7 @@ impl Sound {
 
 const CUSTOM_FILE: &str = "eigener-ton.wav";
 /// Längster eigener Ton (wird danach abgeschnitten und ausgeblendet)
-pub const CUSTOM_MAX_SECS: u32 = 30;
+pub const CUSTOM_MAX_SECS: u32 = 120;
 
 /// Geladener eigener Ton. Bleibt bis Programmende im Speicher (Windows spielt direkt daraus); wird er ersetzt,
 /// bleibt der alte liegen, das sind höchstens ein paar MB pro Wechsel.
@@ -109,7 +109,7 @@ pub fn has_custom() -> bool {
 /// Längste Quelldatei, aus der man einen Ausschnitt wählen kann (länger: nur der Anfang)
 pub const SOURCE_MAX_SECS: u32 = 10 * 60;
 /// Wählbare Längen für den Ausschnitt
-pub const CLIP_LENGTHS: [u32; 4] = [5, 10, 20, 30];
+pub const CLIP_LENGTHS: [u32; 6] = [5, 10, 20, 30, 60, 120];
 
 /// Gekürzter Ausschnitt eines eigenen Tons wird gewählt: die Datei (mono, Original-Abtastrate) im Speicher.
 pub struct ClipSource {
@@ -269,7 +269,7 @@ fn decode_pcm(src: &std::path::Path, max_secs: u32) -> Result<(u32, usize, Vec<i
     use symphonia::core::probe::Hint;
 
     const UNREADABLE: &str =
-        "Diese Datei kann Focus Guard nicht abspielen. Geht: MP3, M4A, WAV, FLAC, OGG.";
+        "Diese Datei kann Focus Guard nicht abspielen. Geht: MP3, M4A, WAV, AIFF, FLAC, OGG.";
     let file = std::fs::File::open(src).map_err(|e| format!("Datei nicht lesbar: {e}"))?;
     let mss = MediaSourceStream::new(Box::new(file), Default::default());
     let mut hint = Hint::new();
@@ -703,9 +703,12 @@ impl Alarm {
     }
 
     /// WAV-Datei einmal abspielen (Vorschau beim Wählen des Ausschnitts).
-    pub fn play_file(&mut self, path: &std::path::Path) {
+    /// `secs`: Länge der Datei. Danach gilt sie als fertig (`playing` wird false, der Knopf zeigt wieder "Anhören").
+    pub fn play_file(&mut self, path: &std::path::Path, secs: f32) {
         self.stop();
         self.playing = true; // damit stop() sie beendet
+        self.chiming = true;
+        self.chime_until = Some(Instant::now() + Duration::from_secs_f32(secs.max(0.0) + 0.3));
         #[cfg(windows)]
         unsafe {
             use windows::core::HSTRING;
@@ -841,6 +844,47 @@ mod tests {
         // zu kurz
         std::fs::write(&src, stereo_wav(0.02)).unwrap();
         assert!(decode_to_wav(&src, 30).is_err());
+    }
+
+    /// AIFF (Mac-Format): Big-Endian, Abtastrate als 80-Bit-Gleitkommazahl
+    fn aiff(rate: u32, secs: f32) -> Vec<u8> {
+        let n = (rate as f32 * secs) as u32;
+        let mut ssnd = vec![0u8; 8]; // offset + blockSize
+        for i in 0..n {
+            let v = (0.5 * (2.0 * std::f32::consts::PI * 440.0 * i as f32 / rate as f32).sin() * 32767.0) as i16;
+            ssnd.extend_from_slice(&v.to_be_bytes());
+        }
+        // 80-Bit extended: Exponent + Mantisse (ganzzahlige Rate)
+        let e = 31 - rate.leading_zeros();
+        let mut ext = [0u8; 10];
+        ext[0..2].copy_from_slice(&((16383 + e) as u16).to_be_bytes());
+        ext[2..10].copy_from_slice(&((rate as u64) << (63 - e)).to_be_bytes());
+        let mut comm = Vec::new();
+        comm.extend_from_slice(&1u16.to_be_bytes()); // Kanäle
+        comm.extend_from_slice(&n.to_be_bytes());
+        comm.extend_from_slice(&16u16.to_be_bytes());
+        comm.extend_from_slice(&ext);
+        let mut body = b"AIFF".to_vec();
+        for (id, data) in [(b"COMM", comm), (b"SSND", ssnd)] {
+            body.extend_from_slice(id);
+            body.extend_from_slice(&(data.len() as u32).to_be_bytes());
+            body.extend_from_slice(&data);
+        }
+        let mut f = b"FORM".to_vec();
+        f.extend_from_slice(&(body.len() as u32).to_be_bytes());
+        f.extend_from_slice(&body);
+        f
+    }
+
+    #[test]
+    fn aiff_from_mac_is_read() {
+        let d = crate::testutil::TempDir::new();
+        let src = d.path().join("ton.aiff");
+        std::fs::write(&src, aiff(44100, 2.0)).unwrap();
+        let c = ClipSource::load(&src).unwrap();
+        assert_eq!(c.rate, 44100);
+        assert!((c.secs() - 2.0).abs() < 0.01, "{}", c.secs());
+        assert!(c.mono.iter().map(|v| v.unsigned_abs()).max().unwrap() > 15000);
     }
 
     #[test]

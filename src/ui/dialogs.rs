@@ -477,14 +477,20 @@ impl ClipEditor {
     }
 }
 
-pub fn clip_editor(ui: &mut Ui, e: &mut ClipEditor) -> ClipAction {
+/// `playing`: läuft gerade die Vorschau? (Knopf zeigt dann "Stopp")
+pub fn clip_editor(ui: &mut Ui, e: &mut ClipEditor, playing: bool) -> ClipAction {
+    // Leertaste = Anhören/Stopp. Vorher abfangen, sonst löst sie zusätzlich den fokussierten Knopf aus.
+    let space = ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Space));
+    if playing {
+        ui.ctx().request_repaint_after(std::time::Duration::from_millis(250));
+    }
     ui.set_width(width(ui, 560.0));
     ui.label(RichText::new("Ausschnitt wählen").font(black(26.0)));
     super::widgets::rule(ui, 3.0);
     ui.label(RichText::new(&e.name).font(bold(14.0)));
     ui.label(
         RichText::new(
-            "Zieh das helle Fenster auf die Stelle, die spielen soll, wenn der Fokus fertig ist.",
+            "Zieh das helle Fenster auf die Stelle, die spielen soll, wenn der Fokus fertig ist. Leertaste: anhören / stoppen.",
         )
         .color(MUTE),
     );
@@ -586,11 +592,10 @@ pub fn clip_editor(ui: &mut Ui, e: &mut ClipEditor) -> ClipAction {
             ui.label(RichText::new("Länge").font(bold(14.0)));
             for l in crate::alarm::CLIP_LENGTHS {
                 let lf = l as f32;
-                let fits = lf <= total + 0.5;
+                // länger als das Lied geht auch: dann eben bis zum Ende
                 let on = (e.len - lf.min(total)).abs() < 0.05;
-                let r = ui
-                    .add_enabled_ui(fits, |ui| super::widgets::chip(ui, &format!("{l} s"), on))
-                    .inner;
+                let label = if l < 60 { format!("{l} s") } else { format!("{} Min.", l / 60) };
+                let r = super::widgets::chip(ui, &label, on);
                 if r.clicked() {
                     let mid = e.start + e.len / 2.0;
                     (e.start, e.len) = src.clamp(mid - lf / 2.0, lf);
@@ -603,7 +608,7 @@ pub fn clip_editor(ui: &mut Ui, e: &mut ClipEditor) -> ClipAction {
         if ghost_button(ui, "Abbrechen", true).clicked() {
             act = ClipAction::Cancel;
         }
-        if ghost_button(ui, "Anhören", src.is_some()).clicked() {
+        if ghost_button(ui, if playing { "Stopp" } else { "Anhören" }, src.is_some()).clicked() || (space && src.is_some()) {
             act = ClipAction::Preview;
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -1242,7 +1247,7 @@ pub fn sound(
         let hint = if has_custom && !custom_name.is_empty() {
             format!("Eigener Ton: {custom_name}")
         } else {
-            "MP3, M4A, WAV, FLAC, OGG. Danach wählst du den Ausschnitt.".to_string()
+            "MP3, M4A, WAV, AIFF, FLAC, OGG. Danach wählst du den Ausschnitt.".to_string()
         };
         ui.add(egui::Label::new(RichText::new(hint).font(bold(13.0)).color(MUTE)).wrap());
     }

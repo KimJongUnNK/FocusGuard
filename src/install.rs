@@ -103,7 +103,7 @@ pub fn launch_agent_plist(bundle: &str) -> String {
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
   <key>Label</key><string>{AUTOSTART_AGENT}</string>
-  <key>ProgramArguments</key><array><string>/usr/bin/open</string><string>-a</string><string>{bundle}</string><string>--args</string><string>--autostart</string></array>
+  <key>ProgramArguments</key><array><string>/usr/bin/open</string><string>-g</string><string>-a</string><string>{bundle}</string><string>--args</string><string>--autostart</string></array>
   <key>RunAtLoad</key><true/>
 </dict></plist>
 "#,

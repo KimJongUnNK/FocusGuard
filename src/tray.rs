@@ -21,6 +21,9 @@ pub enum Event {
     Show,
     /// Menüpunkt gewählt
     Cmd(u32),
+    /// Mac: App wurde nach vorne geholt (Klick aufs Dock-Symbol, nochmal geöffnet, Cmd+Tab)
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    Activated,
 }
 
 type Wake = Arc<dyn Fn() + Send + Sync>;
@@ -399,6 +402,24 @@ mod mac {
     pub struct MacTray {
         icon: TrayIcon,
         shown: RefCell<(String, Vec<Item>)>,
+        // Beobachter "App aktiviert" (muss leben, solange das Symbol lebt)
+        _activated: objc2::rc::Retained<objc2::runtime::ProtocolObject<dyn objc2::runtime::NSObjectProtocol>>,
+    }
+
+    /// Versteckt gestartet (Anmeldung) und dann im Dock angeklickt oder nochmal geöffnet: macOS holt nur die
+    /// laufende App nach vorne. Das als Event melden, damit das Fenster aufgeht.
+    fn observe_activation() -> objc2::rc::Retained<objc2::runtime::ProtocolObject<dyn objc2::runtime::NSObjectProtocol>> {
+        use objc2_app_kit::NSApplicationDidBecomeActiveNotification;
+        use objc2_foundation::{NSNotification, NSNotificationCenter, NSOperationQueue};
+        let block = block2::RcBlock::new(|_n: std::ptr::NonNull<NSNotification>| push(Event::Activated));
+        unsafe {
+            NSNotificationCenter::defaultCenter().addObserverForName_object_queue_usingBlock(
+                Some(NSApplicationDidBecomeActiveNotification),
+                None,
+                Some(&NSOperationQueue::mainQueue()),
+                &block,
+            )
+        }
     }
 
     /// Schwarz-transparentes Vorlagen-Symbol (Ring + Play-Dreieck); macOS färbt es passend zur Menüleiste.
@@ -442,7 +463,7 @@ mod mac {
                 .with_tooltip("Focus Guard")
                 .build()
                 .ok()?;
-            Some(MacTray { icon, shown: RefCell::new((String::new(), Vec::new())) })
+            Some(MacTray { icon, shown: RefCell::new((String::new(), Vec::new())), _activated: observe_activation() })
         }
 
         /// Menü nur neu bauen, wenn sich etwas geändert hat (sonst flackert ein offenes Menü).

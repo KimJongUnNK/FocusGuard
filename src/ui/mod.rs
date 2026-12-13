@@ -50,6 +50,8 @@ pub struct FocusApp {
     /// Mega-Fokus-Ansicht (Vollbild) aktiv; wann zuletzt geprüft, ob jemand sie weggeklickt hat
     mega_shown: bool,
     mega_check: Instant,
+    /// Programmstart (Mac: Aktivierung beim Start nicht als "Fenster zeigen" werten)
+    launched: Instant,
     update_manual: bool,
     /// Update installiert: Schließen ist erlaubt, auch mitten im Fokus (die neue Version macht weiter)
     updating: bool,
@@ -87,6 +89,13 @@ impl FocusApp {
         let mut app = Self::create(&cc.egui_ctx, ctl, monitors);
         app.camera_names = crate::camera::camera_names();
         app.start_hidden = std::env::args().any(|a| a == "--autostart");
+        // Mac: Anmelde-Eintrag auf den neuesten Stand (öffnet im Hintergrund, ohne Fenster-Fokus)
+        #[cfg(target_os = "macos")]
+        if app.ctl.settings.autostart {
+            std::thread::spawn(|| {
+                let _ = crate::install::set_autostart(true);
+            });
+        }
         // Autostart beim Anmelden einrichten bzw. entfernen (im Hintergrund, schtasks braucht etwas)
         let on = app.ctl.settings.autostart;
         std::thread::spawn(move || {
@@ -122,6 +131,7 @@ impl FocusApp {
             finished_shown: false,
             mega_shown: false,
             mega_check: Instant::now(),
+            launched: Instant::now(),
             update_manual: false,
             updating: false,
             tray: None,
@@ -738,6 +748,13 @@ impl FocusApp {
         for ev in events {
             match ev {
                 Event::Show | Event::Cmd(T_SHOW) => self.show_window(ctx),
+                // Mac: versteckt (Anmeldung, Tray) und dann per Dock/Programme-Ordner geöffnet -> Fenster zeigen.
+                // Die ersten Sekunden nicht: der Start selbst aktiviert die App auch.
+                Event::Activated => {
+                    if self.hidden && !self.quitting && self.launched.elapsed() > Duration::from_secs(3) {
+                        self.show_window(ctx);
+                    }
+                }
                 Event::Cmd(T_START) => {
                     self.show_window(ctx);
                     self.play();

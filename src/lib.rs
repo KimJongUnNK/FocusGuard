@@ -13,6 +13,7 @@ pub mod config;
 pub mod controller;
 pub mod detector;
 pub mod install;
+pub mod installed;
 pub mod paths;
 pub mod platform;
 pub mod selftest;

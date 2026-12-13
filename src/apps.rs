@@ -67,6 +67,7 @@ pub fn display_name(entry: &str) -> String {
     match entry {
         "whatsapp" => "WhatsApp".into(),
         "zapfast" => "ZapFast".into(),
+        "spotifast" => "SpotiFast".into(),
         _ => {
             let mut c = entry.chars();
             c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default()
@@ -94,6 +95,22 @@ const MEGA_ALWAYS: &[&str] = &[
     "focusguard", "focus guard", "system settings", "systemuiserver", "notificationcenter", "coreautha", "securityagent",
     "universalaccessauthwarn", "bluetoothuiserver", "wifiagent",
 ];
+
+/// Laufende Programme mit Fenster (Windows: exe-Name, Mac: App-Name). Für die App-Auswahl.
+pub fn running_gui() -> Vec<(u32, String)> {
+    #[cfg(windows)]
+    {
+        win_apps::visible()
+    }
+    #[cfg(target_os = "macos")]
+    {
+        crate::macos::gui_apps()
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        Vec::new()
+    }
+}
 
 /// Darf diese App im Mega-Fokus laufen?
 pub fn mega_allowed(process: &str, allow: &[String]) -> bool {
@@ -181,7 +198,14 @@ impl AppGuard {
                         // nichts zu tun
                     } else {
                     let mut hit: Option<String> = None;
-                    for (pid, name) in procs.list() {
+                    // Prozessliste + Fenster-Apps (Mac: dort stehen die App-Namen, wie sie die App-Auswahl anbietet)
+                    let mut all = procs.list();
+                    for a in procs.apps() {
+                        if !all.iter().any(|(p, _)| *p == a.0) {
+                            all.push(a);
+                        }
+                    }
+                    for (pid, name) in all {
                         if pid == own || pid <= 4 {
                             continue;
                         }

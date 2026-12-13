@@ -25,6 +25,7 @@ enum Dialog {
     Camera { names: Vec<String>, sel: u32, on: bool },
     Sound { sound: crate::alarm::Sound, secs: u32 },
     MegaConfirm(u32),
+    MegaApps(dialogs::MegaApps),
 }
 
 struct Toast {
@@ -458,6 +459,19 @@ impl FocusApp {
                     if let Some(m) = *then_start {
                         self.ctl.start_session(m);
                     }
+                }
+            }
+            Dialog::MegaApps(m) => {
+                if let Some(save) = dialogs::mega_apps(ui, m) {
+                    if save && !m.readonly && !self.ctl.active() {
+                        let list = crate::apps::normalize_apps(&m.picker.selected);
+                        match m.profile {
+                            crate::config::Profile::Lernen => self.ctl.settings.mega_apps = list,
+                            crate::config::Profile::Schneiden => self.ctl.settings.mega_cut_apps = list,
+                        }
+                        self.ctl.save_settings();
+                    }
+                    keep = false;
                 }
             }
             Dialog::MegaConfirm(m) => {
@@ -1003,6 +1017,13 @@ impl FocusApp {
         }
     }
 
+    pub fn open_mega_apps(&mut self) {
+        let p = self.ctl.settings.profile;
+        let mut picker = dialogs::AppPicker::new(self.ctl.settings.mega_list(p));
+        picker.open = !self.ctl.active(); // gleich die gefundenen Programme zeigen
+        self.dialogs.push_back(Dialog::MegaApps(dialogs::MegaApps { profile: p, picker, readonly: self.ctl.active() }));
+    }
+
     pub fn open_sound(&mut self) {
         let (sound, secs) = (self.ctl.settings.finish_sound, self.ctl.settings.finish_secs);
         self.dialogs.push_back(Dialog::Sound { sound, secs });
@@ -1164,12 +1185,37 @@ impl FocusApp {
                     self.open_sites();
                 }
                 dock_ui.add_space(2.0);
-                if widgets::link(&mut dock_ui, "Statistik", false).clicked() && self.dialogs.is_empty() {
-                    self.open_stats();
+                // Eine Zeile: Statistik · Fertig-Ton (· Mega-Apps), mittig. Untereinander passte es nicht ins Fenster.
+                let mut items: Vec<(&str, u8)> = vec![("Statistik", 0), ("Fertig-Ton", 1)];
+                if self.ctl.settings.mega {
+                    items.push(("Mega-Apps", 2));
                 }
-                dock_ui.add_space(2.0);
-                if widgets::link(&mut dock_ui, "Fertig-Ton", false).clicked() && self.dialogs.is_empty() {
-                    self.open_sound();
+                let gap = 22.0;
+                let total: f32 = items
+                    .iter()
+                    .map(|(t, _)| dock_ui.painter().layout_no_wrap(t.to_string(), bold(15.0), INK).size().x)
+                    .sum::<f32>()
+                    + gap * (items.len() - 1) as f32;
+                let w = dock_ui.available_width();
+                let mut clicked = None;
+                dock_ui.allocate_ui_with_layout(vec2(w, 22.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    ui.add_space(((w - total) / 2.0).max(0.0));
+                    ui.spacing_mut().item_spacing.x = gap;
+                    for (t, k) in &items {
+                        let r = widgets::link(ui, t, false);
+                        let r = if *k == 2 { r.on_hover_text("Welche Apps im Mega-Fokus laufen dürfen") } else { r };
+                        if r.clicked() {
+                            clicked = Some(*k);
+                        }
+                    }
+                });
+                if self.dialogs.is_empty() {
+                    match clicked {
+                        Some(0) => self.open_stats(),
+                        Some(1) => self.open_sound(),
+                        Some(2) => self.open_mega_apps(),
+                        _ => {}
+                    }
                 }
             }
             // Tastatur: Enter/Leertaste startet, Pfeile ändern die Dauer (nicht beim Tippen)

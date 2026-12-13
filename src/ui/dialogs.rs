@@ -1,6 +1,7 @@
 //! Dialoge: Notausstieg (3 Schritte), gesperrte Seiten, https-Einrichtung, Meldungen.
 
 use eframe::egui::{self, Align, Color32, CornerRadius, Event, Key, Layout, RichText, Stroke, TextEdit, Ui};
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use super::theme::*;
@@ -144,7 +145,7 @@ pub struct Sites {
     pub profile: &'static str,
     pub sched: Option<SchedEdit>,
     pub text: String,
-    pub apps: String,
+    pub apps: AppPicker,
     /// gemerkte Fehlalarme
     pub learned: usize,
     pub msg: String,
@@ -172,7 +173,7 @@ impl Sites {
             profile,
             sched: None,
             text: list.join("\n"),
-            apps: apps.iter().map(|a| crate::apps::display_name(a)).collect::<Vec<_>>().join("\n"),
+            apps: AppPicker::new(apps),
             learned: crate::learn::count(),
             msg: if readonly { "Während des Fokus gesperrt. Das ist Absicht.".into() } else { String::new() },
             readonly,
@@ -194,6 +195,20 @@ impl Sites {
 
     pub fn ui(&mut self, ui: &mut Ui, https: HttpsState) -> SitesAction {
         ui.set_width(width(ui, 560.0));
+        // App-Auswahl als eigene Seite: zusammen mit Liste und Zeitplan wäre der Dialog höher als das Fenster
+        if self.apps.open {
+            ui.label(RichText::new("Apps zum Sperren").font(black(28.0)));
+            super::widgets::rule(ui, 3.0);
+            ui.label(RichText::new(format!("Antippen zum An- und Abwählen. Gilt beim {}.", self.profile)).color(MUTE));
+            self.apps.ui(ui, self.readonly, "");
+            ui.add_space(8.0);
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if solid_button(ui, "Fertig", true).clicked() {
+                    self.apps.open = false;
+                }
+            });
+            return SitesAction::None;
+        }
         ui.label(RichText::new(format!("Gesperrt beim {}", self.profile)).font(black(28.0)));
         super::widgets::rule(ui, 3.0);
         ui.label(
@@ -217,20 +232,8 @@ impl Sites {
         });
         ui.add_space(6.0);
         ui.label(RichText::new("Gesperrte Apps").font(bold(17.0)));
-        ui.label(
-            RichText::new("Werden im Fokus sofort beendet. Ein Name pro Zeile, wie im Task-Manager unter Details (ohne .exe).")
-                .color(MUTE),
-        );
-        egui::ScrollArea::vertical().id_salt("apps").max_height(90.0).show(ui, |ui| {
-            ui.add_enabled(
-                !self.readonly,
-                TextEdit::multiline(&mut self.apps)
-                    .hint_text("WhatsApp\nZapFast")
-                    .desired_rows(3)
-                    .desired_width(f32::INFINITY)
-                    .margin(egui::Margin::symmetric(12, 10)),
-            );
-        });
+        ui.label(RichText::new("Werden im Fokus sofort beendet. Antippen zum Entfernen.").color(MUTE));
+        self.apps.ui(ui, self.readonly, "Apps zum Sperren auswählen …");
         if !self.msg.is_empty() {
             ui.label(RichText::new(&self.msg).font(bold(14.0)).color(RED));
         }
@@ -313,9 +316,6 @@ impl Sites {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if solid_button(ui, "Speichern", !self.readonly).clicked() {
                     if let Some(d) = self.domains() {
-                        let lines: Vec<&str> = self.apps.lines().filter(|l| !l.trim().is_empty()).collect();
-                        let bad: Vec<&str> =
-                            lines.iter().filter(|l| crate::apps::normalize_app(l).is_none()).map(|l| l.trim()).collect();
                         let sched = match &self.sched {
                             Some(sc) if !sc.locked => match (parse_clock(&sc.from), parse_clock(&sc.to)) {
                                 (Some(f), Some(t)) if f != t => Some(Some((sc.on, f, t))),
@@ -325,10 +325,8 @@ impl Sites {
                         };
                         if sched.is_none() {
                             self.msg = "Uhrzeiten so eintragen: 9:00 und 21:00.".into();
-                        } else if bad.is_empty() {
-                            act = SitesAction::Save(d, crate::apps::normalize_apps(&lines), sched.flatten());
                         } else {
-                            self.msg = format!("Diese App kann nicht gesperrt werden: {}", bad.join(", "));
+                            act = SitesAction::Save(d, self.apps.selected.clone(), sched.flatten());
                         }
                     }
                 }
@@ -336,6 +334,180 @@ impl Sites {
         });
         act
     }
+}
+
+// ---------- App-Auswahl ----------
+
+/// Apps anhaken statt Namen abtippen: gefundene Programme (installiert + laufend), Suche, eigene Namen.
+pub struct AppPicker {
+    /// Einträge der Liste (normalisiert, z. B. "whatsapp")
+    pub selected: Vec<String>,
+    found: Arc<Mutex<Option<Vec<crate::installed::Found>>>>,
+    scanning: bool,
+    /// Auswahl aufgeklappt (Liste der gefundenen Programme sichtbar)
+    pub open: bool,
+    query: String,
+    own: String,
+    msg: String,
+}
+
+impl AppPicker {
+    pub fn new(selected: &[String]) -> Self {
+        AppPicker {
+            selected: selected.to_vec(),
+            found: Arc::new(Mutex::new(None)),
+            scanning: false,
+            open: false,
+            query: String::new(),
+            own: String::new(),
+            msg: String::new(),
+        }
+    }
+
+    fn start_scan(&mut self, ctx: &egui::Context) {
+        if self.scanning {
+            return;
+        }
+        self.scanning = true;
+        let slot = self.found.clone();
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let list = crate::installed::scan();
+            if let Ok(mut g) = slot.lock() {
+                *g = Some(list);
+            }
+            ctx.request_repaint();
+        });
+    }
+
+    fn label_of(&self, id: &str) -> String {
+        self.found
+            .lock()
+            .ok()
+            .and_then(|g| g.as_ref().and_then(|v| v.iter().find(|f| f.id == id).map(|f| f.label.clone())))
+            .unwrap_or_else(|| crate::apps::display_name(id))
+    }
+
+    pub fn ui(&mut self, ui: &mut Ui, readonly: bool, open_label: &str) {
+        // gewählte Apps als Chips, antippen entfernt
+        let mut remove: Option<usize> = None;
+        ui.horizontal_wrapped(|ui| {
+            if self.selected.is_empty() {
+                ui.label(RichText::new("Keine.").color(MUTE));
+            }
+            for (i, id) in self.selected.iter().enumerate() {
+                let r = ui.add_enabled_ui(!readonly, |ui| super::widgets::chip(ui, &format!("{}  ×", self.label_of(id)), true)).inner;
+                if r.on_hover_text("Entfernen").clicked() {
+                    remove = Some(i);
+                }
+            }
+        });
+        if let Some(i) = remove {
+            self.selected.remove(i);
+        }
+        if readonly {
+            return;
+        }
+        if !self.open {
+            ui.add_space(4.0);
+            if ghost_button(ui, open_label, true).clicked() {
+                self.open = true;
+                self.start_scan(ui.ctx());
+            }
+            return;
+        }
+        self.start_scan(ui.ctx());
+        ui.add(TextEdit::singleline(&mut self.query).hint_text("Suchen …").desired_width(f32::INFINITY).margin(egui::Margin::symmetric(12, 8)));
+        let found = self.found.lock().ok().and_then(|g| g.clone());
+        match found {
+            None => {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label(RichText::new("Suche Programme …").color(MUTE));
+                });
+                ui.ctx().request_repaint_after(std::time::Duration::from_millis(200));
+            }
+            Some(list) => {
+                let q = self.query.trim().to_lowercase();
+                let hits: Vec<_> = list.iter().filter(|f| q.is_empty() || f.label.to_lowercase().contains(&q) || f.id.contains(&q)).collect();
+                egui::ScrollArea::vertical().id_salt("app-picker").max_height(170.0).show(ui, |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        if hits.is_empty() {
+                            ui.label(RichText::new("Nichts gefunden. Unten selbst eintragen.").color(MUTE));
+                        }
+                        for f in hits {
+                            let on = self.selected.contains(&f.id);
+                            if super::widgets::chip(ui, &f.label, on).clicked() {
+                                if on {
+                                    self.selected.retain(|x| x != &f.id);
+                                } else {
+                                    self.selected.push(f.id.clone());
+                                }
+                            }
+                        }
+                    });
+                });
+            }
+        }
+        ui.horizontal(|ui| {
+            let r = ui.add(TextEdit::singleline(&mut self.own).hint_text("Name selbst eintragen, z. B. Discord").desired_width(220.0));
+            let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            if (ghost_button(ui, "Hinzufügen", !self.own.trim().is_empty()).clicked() || enter) && !self.own.trim().is_empty() {
+                match crate::apps::normalize_app(&self.own) {
+                    Some(id) => {
+                        if !self.selected.contains(&id) {
+                            self.selected.push(id);
+                        }
+                        self.own.clear();
+                        self.msg.clear();
+                    }
+                    None => self.msg = format!("\"{}\" kann nicht gesperrt werden (Systemprogramm oder ungültiger Name).", self.own.trim()),
+                }
+            }
+        });
+        if !self.msg.is_empty() {
+            ui.label(RichText::new(&self.msg).font(bold(13.0)).color(RED));
+        }
+    }
+}
+
+/// Mega-Fokus: welche Apps laufen dürfen (pro Fokus-Art).
+pub struct MegaApps {
+    pub profile: crate::config::Profile,
+    pub picker: AppPicker,
+    pub readonly: bool,
+}
+
+/// Some(true) = speichern, Some(false) = abbrechen
+pub fn mega_apps(ui: &mut Ui, m: &mut MegaApps) -> Option<bool> {
+    ui.set_width(width(ui, 560.0));
+    ui.label(RichText::new(format!("Mega-Fokus beim {}", m.profile.name())).font(black(26.0)));
+    super::widgets::rule(ui, 3.0);
+    ui.label(
+        RichText::new(
+            "Nur diese Apps dürfen im Mega-Fokus laufen, alles andere wird geschlossen. Focus Guard und die \
+             Systemeinstellungen (WLAN, Bluetooth) laufen immer.",
+        )
+        .color(MUTE),
+    );
+    if m.readonly {
+        ui.label(RichText::new("Während des Fokus gesperrt. Das ist Absicht.").font(bold(14.0)).color(RED));
+    }
+    ui.add_space(4.0);
+    m.picker.ui(ui, m.readonly, "Apps auswählen …");
+    ui.add_space(10.0);
+    let mut r = None;
+    ui.horizontal(|ui| {
+        if ghost_button(ui, if m.readonly { "Schließen" } else { "Abbrechen" }, true).clicked() {
+            r = Some(false);
+        }
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if solid_button(ui, "Speichern", !m.readonly).clicked() {
+                r = Some(true);
+            }
+        });
+    });
+    r
 }
 
 #[derive(Clone, Copy, PartialEq)]

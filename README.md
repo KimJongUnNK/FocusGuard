@@ -122,10 +122,10 @@ Im roten Bild auf **Fehlalarm: merken** klicken. Das pausiert 60 s und Focus Gua
 <details>
 <summary><b>Welche Apps werden gesperrt und wie füge ich welche hinzu?</b></summary>
 
-Standardmäßig **WhatsApp** und **ZapFast**. Öffnest du eine davon im Fokus, wird sie sofort geschlossen und es kommt
-„ÄTSCH! … ist gesperrt. Du musst noch lernen.“ Weitere Apps: unten auf **Gesperrt: …** klicken und den Namen eintragen,
-wie er im Task-Manager unter **Details** steht, ohne `.exe` (z.B. `Discord`, `Telegram`, `Spotify`).
-Windows selbst und Focus Guard lassen sich nicht sperren.
+Ab Werk WhatsApp und ZapFast. Eigene Apps: **Gesperrt: …** anklicken → **Apps zum Sperren auswählen …**. Focus Guard zeigt die
+installierten und gerade laufenden Programme, antippen zum An- und Abwählen, mit Suchfeld. Fehlt eins: Namen unten selbst eintragen
+(z. B. `Discord`). Jede Fokus-Art (Lernen, Schneiden) hat ihre eigene Liste. Für den Mega-Fokus legst du genauso fest, welche Apps
+**laufen dürfen**: **Mega** antippen → **Mega-Apps**.
 </details>
 
 <details>

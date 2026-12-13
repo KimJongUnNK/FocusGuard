@@ -10,8 +10,14 @@
   <a href="https://github.com/KimJongUnNK/FocusGuard/releases/latest/download/FocusGuard.dmg">
     <img src="https://img.shields.io/badge/Mac-FocusGuard.dmg-FF2D3D?style=for-the-badge&logo=apple&logoColor=white" alt="Download für Mac">
   </a>
+  &nbsp;
+  <a href="https://kimjongunnk.github.io/FocusGuard/app/">
+    <img src="https://img.shields.io/badge/iPhone_%26_iPad-Web--App-EDEBE6?style=for-the-badge&logo=safari&logoColor=black" alt="Web-App für iPhone und iPad">
+  </a>
   <br>
-  <sub>Windows 10 / 11 (64 Bit) · macOS 11 oder neuer (Apple Silicon und Intel) · kostenlos</sub>
+  <sub>Windows 10 / 11 (64 Bit) · macOS 11 oder neuer (Apple Silicon und Intel) · iPhone, iPad, Android und jeder Browser als Web-App · kostenlos</sub>
+  <br>
+  <sub><a href="https://kimjongunnk.github.io/FocusGuard/">kimjongunnk.github.io/FocusGuard</a></sub>
 </p>
 
 ---
@@ -33,12 +39,12 @@ Mac? Weiter unten: [Installieren auf dem Mac](#installieren-auf-dem-mac).
 
 **2. Starten.** Doppelklick auf `FocusGuard.exe`.
 
-**3. Zweimal „Ja“ bzw. „Trotzdem ausführen“.**
+**3. „Trotzdem ausführen“ und einmal „Ja“.**
 
 | Windows fragt … | Du klickst … | Warum? |
 |---|---|---|
 | „Der Computer wurde durch Windows geschützt“ | **Weitere Informationen** → **Trotzdem ausführen** | Die App ist neu und nicht kostenpflichtig signiert. Kommt nur beim ersten Mal. |
-| „Möchten Sie zulassen, dass diese App Änderungen vornimmt?“ | **Ja** | Ohne Admin-Rechte kann die App keine Seiten sperren. |
+| „Möchten Sie zulassen, dass diese App Änderungen vornimmt?“ | **Ja** | Ohne Admin-Rechte kann die App keine Seiten sperren. Nur beim ersten Start, danach startet Focus Guard ohne Nachfrage. |
 
 Fertig. Focus Guard installiert sich dabei selbst wie jede normale App:
 
@@ -48,6 +54,13 @@ Fertig. Focus Guard installiert sich dabei selbst wie jede normale App:
 
 Die heruntergeladene Datei brauchst du danach nicht mehr, du kannst sie löschen. Ab jetzt startest du Focus Guard übers Startmenü
 oder den Desktop. Updates holt die App selbst (Knopf oben).
+
+## iPhone & iPad (Web-App)
+
+[**Focus Guard Web**](https://kimjongunnk.github.io/FocusGuard/app/) in Safari öffnen → **Teilen** → **Zum Home-Bildschirm**. Läuft dann wie eine App,
+auch offline. Drin: Timer bis 24 h, Lernen/Schneiden, Pause, Notausstieg, Fertig-Töne, Statistik und der **Handy-Modus** (Bildschirm bleibt an,
+jedes Verlassen der App im Fokus wird gezählt). Seiten und Apps sperren kann eine Web-App auf iOS nicht, das erlaubt Apple nur echten Apps;
+dafür iOS-Fokus und Bildschirmzeit nutzen. Daten bleiben auf dem Gerät.
 
 ## Installieren auf dem Mac
 

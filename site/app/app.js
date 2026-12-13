@@ -1,0 +1,568 @@
+// Focus Guard Web: Oberfläche. Die Regeln stehen in logic.js (getestet), hier nur Anzeige, Speicher und Browser-APIs.
+import * as L from "./logic.js";
+
+const $ = (id) => document.getElementById(id);
+const now = () => Date.now() / 1000;
+const PROFILE = { lernen: "Lernen", schneiden: "Schneiden" };
+const RING_C = 2 * Math.PI * 88;
+
+// ---------- Speicher (nur dieses Gerät) ----------
+
+const store = {
+  get(k) {
+    try {
+      return JSON.parse(localStorage.getItem(k));
+    } catch {
+      return null;
+    }
+  },
+  set(k, v) {
+    try {
+      if (v == null) localStorage.removeItem(k);
+      else localStorage.setItem(k, JSON.stringify(v));
+    } catch {
+      /* privater Modus / voll: läuft trotzdem, nur ohne Speichern */
+    }
+  },
+};
+
+let settings = L.sanitizeSettings(store.get("fg.settings"));
+let session = L.sanitizeSession(store.get("fg.session"));
+let records = (Array.isArray(store.get("fg.records")) ? store.get("fg.records") : []).filter(
+  (r) => r && Number.isFinite(r.start) && Number.isFinite(r.end) && Number.isFinite(r.paused),
+);
+
+const saveSettings = () => store.set("fg.settings", settings);
+const saveSession = () => store.set("fg.session", session);
+const saveRecords = () => store.set("fg.records", records.slice(-2000));
+
+// Ein anderer Tab hat etwas geändert: übernehmen
+window.addEventListener("storage", (e) => {
+  if (e.key === "fg.session") session = L.sanitizeSession(store.get("fg.session"));
+  if (e.key === "fg.settings") settings = L.sanitizeSettings(store.get("fg.settings"));
+  if (e.key === "fg.records") records = Array.isArray(store.get("fg.records")) ? store.get("fg.records") : records;
+  render();
+});
+
+// ---------- Ton (Web Audio, gleiche Töne wie die App) ----------
+
+let audio = null;
+const buffers = {};
+let playing = null;
+let stopTimer = 0;
+let chimeUntilClick = false;
+
+function ensureAudio() {
+  if (!audio) {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    audio = new AC();
+  }
+  if (audio.state !== "running") audio.resume().catch(() => {});
+  return audio;
+}
+
+function bufferFor(name) {
+  if (buffers[name]) return buffers[name];
+  const s = L.soundSamples(name);
+  if (!s || !audio) return null;
+  const b = audio.createBuffer(1, s.length, L.RATE);
+  b.getChannelData(0).set(s);
+  buffers[name] = b;
+  return b;
+}
+
+/** secs: 0 = einmal, -1 = bis zum Klick, sonst so viele Sekunden wiederholen */
+function playSound(name, secs) {
+  stopSound();
+  const c = ensureAudio();
+  if (!c) return;
+  const b = bufferFor(name);
+  if (!b) return;
+  const src = c.createBufferSource();
+  src.buffer = b;
+  src.loop = secs !== 0;
+  src.connect(c.destination);
+  src.start();
+  playing = src;
+  chimeUntilClick = secs === -1;
+  if (secs > 0) stopTimer = setTimeout(stopSound, secs * 1000);
+}
+
+function stopSound() {
+  clearTimeout(stopTimer);
+  chimeUntilClick = false;
+  if (playing) {
+    try {
+      playing.stop();
+    } catch {
+      /* schon zu Ende */
+    }
+    playing = null;
+  }
+}
+
+// ---------- Bildschirm anlassen (Handy-Modus) ----------
+
+let wakeLock = null;
+
+async function keepAwake(on) {
+  try {
+    if (on && "wakeLock" in navigator && document.visibilityState === "visible") {
+      if (!wakeLock) {
+        wakeLock = await navigator.wakeLock.request("screen");
+        wakeLock.addEventListener("release", () => {
+          wakeLock = null;
+        });
+      }
+    } else if (!on && wakeLock) {
+      const w = wakeLock;
+      wakeLock = null;
+      await w.release();
+    }
+  } catch {
+    /* nicht erlaubt (Stromsparmodus) oder nicht unterstützt: Timer läuft trotzdem */
+  }
+}
+
+// ---------- Fokus ----------
+
+function startFocus() {
+  if (session) return;
+  ensureAudio(); // iOS: Ton nur nach einem Tipp freigeschaltet
+  session = L.startSession(now(), settings.minutes, settings.profile);
+  saveSession();
+  if (settings.phoneMode) keepAwake(true);
+  render();
+}
+
+function doFinish(reason, note = "") {
+  if (!session) return;
+  const rec = L.finish(session, now(), reason, note);
+  records.push(rec);
+  saveRecords();
+  session = null;
+  saveSession();
+  keepAwake(false);
+  closeDialogs();
+  $("aetsch").hidden = true;
+  if (reason === "timer") {
+    const ov = L.overview(records, now(), offset());
+    $("fertigText").textContent = L.finishText(rec, PROFILE[rec.profile], ov.streak, settings.phoneMode);
+    $("fertig").hidden = false;
+    $("fertigOk").focus();
+    if (settings.sound !== "aus") playSound(settings.sound, settings.soundSecs);
+  }
+  render();
+}
+
+const offset = () => -new Date().getTimezoneOffset() * 60;
+
+function togglePause() {
+  if (!session) return;
+  session = session.pausedAt != null ? L.resume(session, now()) : L.pause(session, now());
+  saveSession();
+  render();
+}
+
+function tick() {
+  if (session) {
+    const t = now();
+    if (session.pausedAt != null && L.pauseLeft(session, t) === 0) {
+      session = L.resume(session, t);
+      saveSession();
+      if (settings.sound !== "aus") playSound(settings.sound, 0);
+    }
+    if (L.expired(session, t)) {
+      doFinish("timer");
+      return;
+    }
+  }
+  render();
+}
+
+// App verlassen / zurück (Handy-Modus)
+document.addEventListener("visibilitychange", () => {
+  const t = now();
+  if (document.visibilityState === "hidden") {
+    if (session && settings.phoneMode) {
+      session = L.leave(session, t);
+      saveSession();
+    }
+    return;
+  }
+  if (session) {
+    const wasOver = L.expired(session, t);
+    const r = L.back(session, t);
+    session = r.s;
+    saveSession();
+    if (r.secs > 0 && !wasOver) {
+      const s = Math.round(r.secs);
+      $("aetschText").textContent = `${s < 90 ? `${s} Sekunden` : `${Math.round(s / 60)} Minuten`} raus. Das zählt. Weiter ${session.profile === "schneiden" ? "schneiden" : "lernen"}!`;
+      $("aetsch").hidden = false;
+      $("aetschOk").focus();
+    }
+    if (settings.phoneMode) keepAwake(true);
+  }
+  tick();
+});
+
+// ---------- Anzeige ----------
+
+function render() {
+  const main = $("app");
+  const t = now();
+  const s = session;
+  const paused = !!(s && s.pausedAt != null);
+  main.className = s ? (paused ? "fokus pause" : "fokus") : "idle";
+  $("dockIdle").hidden = !!s;
+  $("dockFokus").hidden = !s;
+
+  const arc = $("arc");
+  arc.style.strokeDasharray = `${RING_C}`;
+  if (s) {
+    const rem = L.remaining(s, t);
+    const frac = Math.max(0, Math.min(1, rem / (s.plannedMin * 60)));
+    arc.style.strokeDashoffset = `${RING_C * (1 - frac)}`;
+    $("zeit").textContent = L.fmtClock(rem);
+    $("unter").textContent = paused ? "PAUSE" : PROFILE[s.profile].toUpperCase();
+    let z = "";
+    if (paused) z = `Pause · noch ${L.fmtClock(L.pauseLeft(s, t))}`;
+    else if (settings.phoneMode && s.leaves.length) z = `${s.leaves.length} Mal raus`;
+    $("zusatz").textContent = z;
+    $("ring").setAttribute("aria-label", `${PROFILE[s.profile]}: noch ${L.fmtClock(rem)}`);
+    $("pauseKnopf").textContent = paused ? `Weiter ${s.profile === "schneiden" ? "schneiden" : "lernen"}` : "Pause";
+    $("pauseHinweis").textContent = paused
+      ? "Der Timer steht. Nach 15 Min. läuft er von selbst weiter."
+      : "Klo, Wasser holen: Timer anhalten (max. 15 Min.)";
+    document.title = `${L.fmtClock(rem)} · Focus Guard`;
+  } else {
+    arc.style.strokeDashoffset = "0";
+    $("zeit").textContent = L.fmtMinutes(settings.minutes);
+    $("ring").setAttribute("aria-label", `${PROFILE[settings.profile]} starten: ${L.fmtMinutes(settings.minutes)}`);
+    document.title = "Focus Guard";
+    if (document.activeElement !== $("dauerFeld")) $("dauerFeld").value = L.fmtMinutes(settings.minutes);
+    $("minus").disabled = settings.minutes <= L.MIN_MINUTES;
+    $("plus").disabled = settings.minutes >= L.MAX_MINUTES;
+    for (const b of document.querySelectorAll("[data-profile]")) {
+      const on = b.dataset.profile === settings.profile;
+      b.classList.toggle("an", on);
+      b.setAttribute("aria-checked", String(on));
+    }
+    for (const b of document.querySelectorAll("#presets .chip")) b.classList.toggle("an", Number(b.dataset.min) === settings.minutes);
+  }
+  const hc = $("handyChip");
+  hc.textContent = `Handy-Modus: ${settings.phoneMode ? "an" : "aus"}`;
+  hc.classList.toggle("an", settings.phoneMode);
+  hc.setAttribute("aria-pressed", String(settings.phoneMode));
+  hc.disabled = !!s; // im Fokus nicht abschaltbar: sonst wäre es ein Schlupfloch
+}
+
+// ---------- Bedienung ----------
+
+function setMinutes(m) {
+  settings.minutes = Math.min(L.MAX_MINUTES, Math.max(L.MIN_MINUTES, m));
+  saveSettings();
+  render();
+}
+
+for (const m of L.PRESETS) {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "chip";
+  b.dataset.min = String(m);
+  b.textContent = L.fmtChip(m);
+  b.addEventListener("click", () => setMinutes(m));
+  $("presets").append(b);
+}
+
+$("ring").addEventListener("click", () => {
+  if (!session) startFocus();
+});
+$("minus").addEventListener("click", () => setMinutes(L.stepMinutes(settings.minutes, false)));
+$("plus").addEventListener("click", () => setMinutes(L.stepMinutes(settings.minutes, true)));
+for (const b of document.querySelectorAll("[data-profile]")) {
+  b.addEventListener("click", () => {
+    settings.profile = b.dataset.profile;
+    saveSettings();
+    render();
+  });
+}
+
+const feld = $("dauerFeld");
+feld.addEventListener("focus", () => {
+  feld.select();
+  feld.classList.remove("falsch");
+});
+function takeField() {
+  const m = L.parseMinutes(feld.value);
+  if (m == null) {
+    feld.classList.add("falsch");
+    setTimeout(() => {
+      feld.classList.remove("falsch");
+      feld.value = L.fmtMinutes(settings.minutes);
+    }, 900);
+    return;
+  }
+  feld.classList.remove("falsch");
+  setMinutes(m);
+  feld.value = L.fmtMinutes(m);
+}
+feld.addEventListener("keydown", (e) => {
+  e.stopPropagation(); // Enter im Feld übernimmt nur die Zeit, startet nicht den Fokus
+  if (e.key === "Enter") {
+    e.preventDefault();
+    takeField();
+    feld.blur();
+  } else if (e.key === "Escape") {
+    feld.value = L.fmtMinutes(settings.minutes);
+    feld.blur();
+  }
+});
+feld.addEventListener("blur", () => {
+  if (L.parseMinutes(feld.value) !== settings.minutes) takeField();
+});
+
+$("handyChip").addEventListener("click", () => {
+  if (session) return;
+  settings.phoneMode = !settings.phoneMode;
+  saveSettings();
+  render();
+});
+$("pauseKnopf").addEventListener("click", togglePause);
+
+$("aetschOk").addEventListener("click", () => {
+  $("aetsch").hidden = true;
+});
+$("fertigOk").addEventListener("click", () => {
+  $("fertig").hidden = true;
+  stopSound();
+});
+
+// Tastatur am iPad/Laptop: Enter/Leertaste startet, Pfeile ändern die Dauer
+document.addEventListener("keydown", (e) => {
+  const typing = ["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName) || ["INPUT", "TEXTAREA"].includes(e.target?.tagName);
+  if (typing || document.querySelector("dialog[open]") || !$("fertig").hidden || !$("aetsch").hidden) return;
+  if (!session && (e.key === "Enter" || e.key === " ")) {
+    e.preventDefault();
+    startFocus();
+  } else if (session && e.key === " ") {
+    e.preventDefault();
+    togglePause();
+  } else if (!session && (e.key === "ArrowUp" || e.key === "ArrowRight" || e.key === "+")) {
+    setMinutes(L.stepMinutes(settings.minutes, true));
+  } else if (!session && (e.key === "ArrowDown" || e.key === "ArrowLeft" || e.key === "-")) {
+    setMinutes(L.stepMinutes(settings.minutes, false));
+  }
+});
+
+// ---------- Dialoge ----------
+
+function open(id) {
+  const d = $(id);
+  if (!d.open) d.showModal();
+}
+function closeDialogs() {
+  for (const d of document.querySelectorAll("dialog[open]")) d.close();
+}
+for (const b of document.querySelectorAll("[data-close]")) b.addEventListener("click", () => b.closest("dialog").close());
+// Tippen neben den Dialog schließt ihn (nicht beim Notausstieg mitten im Ablauf)
+for (const d of document.querySelectorAll("dialog")) {
+  d.addEventListener("click", (e) => {
+    if (e.target === d && d.id !== "dlgNot") d.close();
+  });
+}
+
+// Statistik
+const fmtHM = (min) => {
+  const m = Math.round(min);
+  if (m < 60) return `${m} min`;
+  return m % 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m / 60} h`;
+};
+$("statistikLink").addEventListener("click", () => {
+  const o = L.overview(records, now(), offset());
+  const max = Math.max(60, ...o.days.map((d) => d.minutes));
+  const bars = $("stBalken");
+  bars.replaceChildren(
+    ...o.days.map((d) => {
+      const el = document.createElement("div");
+      el.className = `tag${d.today ? " heute" : ""}`;
+      el.title = `${d.label}: ${fmtHM(d.minutes)}`;
+      const sa = document.createElement("div");
+      sa.className = "saeule";
+      sa.style.height = `${Math.max(3, (d.minutes / max) * 100)}%`;
+      const lb = document.createElement("span");
+      lb.textContent = d.label;
+      el.append(sa, lb);
+      return el;
+    }),
+  );
+  const z = [
+    ["Diese Woche", fmtHM(o.weekMin)],
+    ["Serie", o.streak === 1 ? "1 Tag" : `${o.streak} Tage`],
+    ["Fokus-Einheiten", String(o.sessionsWeek)],
+    ["Aus der App raus", String(o.leavesWeek)],
+    ["Davon Schneiden", fmtHM(o.cutMinWeek)],
+    ["Bester Fokus", fmtHM(o.bestMin)],
+  ];
+  $("stZahlen").replaceChildren(
+    ...z.map(([k, v]) => {
+      const w = document.createElement("div");
+      const dt = document.createElement("dt");
+      dt.textContent = k;
+      const dd = document.createElement("dd");
+      dd.textContent = v;
+      w.append(dt, dd);
+      return w;
+    }),
+  );
+  open("dlgStatistik");
+});
+
+// Fertig-Ton
+let tonWahl = { sound: settings.sound, secs: settings.soundSecs };
+function renderTon() {
+  for (const b of $("tonListe").children) b.classList.toggle("an", b.dataset.sound === tonWahl.sound);
+  for (const b of $("tonDauer").children) {
+    b.classList.toggle("an", Number(b.dataset.secs) === tonWahl.secs);
+    b.disabled = tonWahl.sound === "aus";
+  }
+  $("tonDauer").classList.toggle("aus", tonWahl.sound === "aus");
+  $("tonHinweis").textContent =
+    tonWahl.sound === "aus" ? "Kein Ton. Das FERTIG kommt trotzdem." : tonWahl.secs === 0 ? "Spielt einmal." : "Wiederholt sich. „Nice“ antippen macht ihn sofort aus.";
+}
+for (const name of L.SOUNDS) {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "chip";
+  b.dataset.sound = name;
+  b.textContent = L.SOUND_NAMES[name];
+  b.addEventListener("click", () => {
+    tonWahl.sound = name;
+    if (name === "aus") stopSound();
+    else playSound(name, 0);
+    renderTon();
+  });
+  $("tonListe").append(b);
+}
+for (const [secs, label] of L.DURATIONS) {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "chip";
+  b.dataset.secs = String(secs);
+  b.textContent = label;
+  b.addEventListener("click", () => {
+    tonWahl.secs = secs;
+    renderTon();
+  });
+  $("tonDauer").append(b);
+}
+$("tonLink").addEventListener("click", () => {
+  tonWahl = { sound: settings.sound, secs: settings.soundSecs };
+  renderTon();
+  open("dlgTon");
+});
+$("tonOk").addEventListener("click", () => {
+  settings.sound = tonWahl.sound;
+  settings.soundSecs = tonWahl.secs;
+  saveSettings();
+  $("dlgTon").close();
+});
+$("dlgTon").addEventListener("close", () => {
+  if (!chimeUntilClick || $("fertig").hidden) stopSound();
+});
+
+// Hilfe
+$("hilfeLink").addEventListener("click", () => open("dlgHilfe"));
+
+// Notausstieg: Grund, Satz abtippen, 30 s warten
+let notStep = 0;
+let notTimer = 0;
+let notEnde = 0;
+function renderNot() {
+  $("notSchritt").textContent = `Schritt ${notStep + 1} von 3`;
+  $("not1").hidden = notStep !== 0;
+  $("not2").hidden = notStep !== 1;
+  $("not3").hidden = notStep !== 2;
+  const w = $("notWeiter");
+  if (notStep === 0) {
+    w.textContent = "Weiter";
+    w.disabled = !L.reasonOk($("notGrund").value);
+  } else if (notStep === 1) {
+    w.textContent = "Weiter";
+    w.disabled = !L.phraseOk($("notSatz").value);
+  } else {
+    const left = Math.max(0, Math.ceil(notEnde - now()));
+    $("notCountdown").textContent = left > 0 ? `Noch ${left} Sekunden. Überleg kurz, ob das wirklich nötig ist.` : "Okay. Du kannst jetzt beenden.";
+    w.textContent = "Fokus beenden";
+    w.disabled = left > 0;
+  }
+}
+$("notLink").addEventListener("click", () => {
+  if (!session) return;
+  notStep = 0;
+  $("notGrund").value = "";
+  $("notSatz").value = "";
+  renderNot();
+  open("dlgNot");
+  $("notGrund").focus();
+});
+$("notGrund").addEventListener("input", renderNot);
+$("notSatz").addEventListener("input", renderNot);
+// Einfügen und Reinziehen sperren: der Satz muss getippt werden
+for (const ev of ["paste", "drop"]) $("notSatz").addEventListener(ev, (e) => e.preventDefault());
+$("notSatz").addEventListener("beforeinput", (e) => {
+  if (e.inputType === "insertFromPaste" || e.inputType === "insertFromDrop") e.preventDefault();
+});
+$("notWeiter").addEventListener("click", () => {
+  if (notStep === 0 && L.reasonOk($("notGrund").value)) {
+    notStep = 1;
+    renderNot();
+    $("notSatz").focus();
+  } else if (notStep === 1 && L.phraseOk($("notSatz").value)) {
+    notStep = 2;
+    notEnde = now() + L.COUNTDOWN_S;
+    clearInterval(notTimer);
+    notTimer = setInterval(renderNot, 250);
+    renderNot();
+  } else if (notStep === 2 && now() >= notEnde) {
+    const grund = $("notGrund").value.trim();
+    $("dlgNot").close();
+    doFinish("emergency", grund);
+  }
+});
+$("dlgNot").addEventListener("close", () => clearInterval(notTimer));
+
+// ---------- Installieren (iPhone/iPad) ----------
+
+const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+const standalone = window.navigator.standalone === true || window.matchMedia("(display-mode: standalone)").matches;
+if (isIOS && !standalone && !store.get("fg.installHint")) $("installHinweis").hidden = false;
+$("installZu").addEventListener("click", () => {
+  $("installHinweis").hidden = true;
+  store.set("fg.installHint", true);
+});
+
+// Offline: App-Dateien zwischenspeichern
+if ("serviceWorker" in navigator && location.protocol !== "file:") {
+  navigator.serviceWorker.register("sw.js").catch(() => {});
+}
+
+// ---------- Los ----------
+
+// Im Fokus ganz geschlossen und wieder geöffnet: der Ausflug zählt wie ein Verlassen
+if (session && session.leftAt != null) {
+  const t = now();
+  const wasOver = L.expired(session, t);
+  const r = L.back(session, t);
+  session = r.s;
+  saveSession();
+  if (r.secs > 0 && !wasOver) {
+    $("aetschText").textContent = `Du warst raus. Das zählt. Weiter ${session.profile === "schneiden" ? "schneiden" : "lernen"}!`;
+    $("aetsch").hidden = false;
+  }
+}
+if (session && settings.phoneMode) keepAwake(true);
+render();
+tick();
+setInterval(tick, 250);

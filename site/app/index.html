@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Focus Guard</title>
+<meta name="description" content="Fokus-Timer für iPhone, iPad und jeden Browser: Lernen oder Schneiden, Pause, Notausstieg, Fertig-Ton, Statistik. Handy-Modus zählt, wie oft du die App verlässt.">
+<meta name="theme-color" content="#0d0d0d">
+<meta name="color-scheme" content="dark">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Focus Guard">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="../favicon.png" type="image/png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<main id="app" class="idle">
+  <header class="top">
+    <a class="zurueck" href="../" aria-label="Zur Startseite von Focus Guard">Focus Guard</a>
+    <button class="chip klein" id="handyChip" type="button" aria-pressed="true" title="Handy-Modus: Bildschirm bleibt an, jedes Verlassen der App wird gezählt">Handy-Modus: an</button>
+  </header>
+  <p class="installieren" id="installHinweis" hidden>
+    Tipp: <b>Teilen</b> <span aria-hidden="true">⬆︎</span> → <b>Zum Home-Bildschirm</b>. Dann startet Focus Guard wie eine App, ohne Adressleiste, auch offline.
+    <button type="button" class="x" id="installZu" aria-label="Hinweis schließen">×</button>
+  </p>
+
+  <section class="buehne" aria-live="polite">
+    <button class="ring" id="ring" type="button" aria-label="Fokus starten">
+      <svg viewBox="0 0 200 200" aria-hidden="true">
+        <circle class="spur" cx="100" cy="100" r="88"/>
+        <circle class="fortschritt" id="arc" cx="100" cy="100" r="88"/>
+        <path class="play" id="play" d="M84 70 L134 100 L84 130 Z"/>
+      </svg>
+      <span class="zeit" id="zeit">45 min</span>
+      <span class="unter" id="unter">LERNEN</span>
+      <span class="zusatz" id="zusatz"></span>
+    </button>
+  </section>
+
+  <section class="dock" id="dockIdle">
+    <div class="chips mitte" role="radiogroup" aria-label="Fokus-Art">
+      <button class="chip" type="button" data-profile="lernen" role="radio">Lernen</button>
+      <button class="chip" type="button" data-profile="schneiden" role="radio">Schneiden</button>
+    </div>
+    <div class="dauer">
+      <button class="rund" id="minus" type="button" aria-label="Kürzer (5 Minuten)">−</button>
+      <input id="dauerFeld" class="feld" type="text" inputmode="text" autocomplete="off" spellcheck="false" enterkeyhint="done"
+             aria-label="Dauer: Zahl oder z. B. 1h30, 2h, 1:15" value="45 min">
+      <button class="rund" id="plus" type="button" aria-label="Länger (5 Minuten)">+</button>
+    </div>
+    <div class="chips mitte" id="presets" aria-label="Schnellwahl"></div>
+    <nav class="links">
+      <button type="button" class="link" id="statistikLink">Statistik</button>
+      <button type="button" class="link" id="tonLink">Fertig-Ton</button>
+      <button type="button" class="link" id="hilfeLink">So geht's</button>
+    </nav>
+  </section>
+
+  <section class="dock" id="dockFokus" hidden>
+    <button class="knopf" id="pauseKnopf" type="button">Pause</button>
+    <p class="hinweis" id="pauseHinweis">Klo, Wasser holen: Timer anhalten (max. 15 Min.)</p>
+    <button type="button" class="link rot" id="notLink">Notausstieg</button>
+  </section>
+
+
+</main>
+
+<!-- Ätsch: zurück nach dem Verlassen -->
+<div class="vollbild aetsch" id="aetsch" hidden role="alertdialog" aria-labelledby="aetschTitel">
+  <div class="vb-inhalt">
+    <h1 id="aetschTitel">ÄTSCH!</h1>
+    <p id="aetschText">Du warst raus.</p>
+    <button class="knopf hell" id="aetschOk" type="button">Weiter</button>
+  </div>
+</div>
+
+<!-- Fertig -->
+<div class="vollbild fertig" id="fertig" hidden role="alertdialog" aria-labelledby="fertigTitel">
+  <div class="vb-inhalt">
+    <h1 id="fertigTitel">FERTIG!</h1>
+    <p id="fertigText"></p>
+    <button class="knopf hell" id="fertigOk" type="button">Nice</button>
+  </div>
+</div>
+
+<!-- Dialoge -->
+<dialog id="dlgStatistik" aria-labelledby="stTitel">
+  <h2 id="stTitel">Statistik</h2>
+  <div class="balken" id="stBalken"></div>
+  <dl class="zahlen" id="stZahlen"></dl>
+  <p class="klein muted">Gespeichert nur auf diesem Gerät, in diesem Browser.</p>
+  <div class="reihe"><button class="knopf" type="button" data-close>Schließen</button></div>
+</dialog>
+
+<dialog id="dlgTon" aria-labelledby="tonTitel">
+  <h2 id="tonTitel">Fertig-Ton</h2>
+  <p class="abschnitt">Welcher Ton <span class="muted">· antippen zum Anhören</span></p>
+  <div class="chips" id="tonListe"></div>
+  <p class="abschnitt">Wie lange</p>
+  <div class="chips" id="tonDauer"></div>
+  <p class="klein muted" id="tonHinweis"></p>
+  <div class="reihe">
+    <button class="knopf leise" type="button" data-close>Abbrechen</button>
+    <button class="knopf" type="button" id="tonOk">Übernehmen</button>
+  </div>
+</dialog>
+
+<dialog id="dlgNot" aria-labelledby="notTitel">
+  <h2 id="notTitel">Notausstieg</h2>
+  <p class="muted klein" id="notSchritt">Schritt 1 von 3</p>
+  <div id="not1">
+    <p>Wirklich abbrechen? Schreib auf, warum du jetzt aufhören musst.</p>
+    <textarea id="notGrund" rows="3" placeholder="z. B. Familie braucht mich jetzt"></textarea>
+  </div>
+  <div id="not2" hidden>
+    <p>Tipp genau diesen Satz ab:</p>
+    <p class="satz">ICH BRECHE MEINEN FOKUS AB</p>
+    <input id="notSatz" class="feld voll" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false">
+    <p class="klein muted">Einfügen geht nicht. Du musst ihn selbst tippen.</p>
+  </div>
+  <div id="not3" hidden>
+    <p id="notCountdown">Noch 30 Sekunden. Überleg kurz, ob das wirklich nötig ist.</p>
+  </div>
+  <div class="reihe">
+    <button class="knopf leise" type="button" data-close>Weiter fokussieren</button>
+    <button class="knopf rot" type="button" id="notWeiter" disabled>Weiter</button>
+  </div>
+</dialog>
+
+<dialog id="dlgHilfe" aria-labelledby="hilfeTitel">
+  <h2 id="hilfeTitel">So geht's</h2>
+  <ol class="schritte">
+    <li><b>Zeit wählen</b>: − / +, Schnellwahl oder selbst tippen (<code>50</code>, <code>1h30</code>, bis <code>24h</code>).</li>
+    <li><b>Ring antippen</b>: der Fokus läuft.</li>
+    <li><b>Handy-Modus</b> (oben): der Bildschirm bleibt an. Verlässt du Focus Guard während des Fokus, wird das gezählt, und beim Zurückkommen gibt's ein „Ätsch“.</li>
+    <li><b>Pause</b> für Klo &amp; Co. (max. 15 Min.). <b>Notausstieg</b>, wenn's wirklich sein muss.</li>
+    <li>Am Ende: <b>FERTIG!</b> mit deinem Ton.</li>
+  </ol>
+  <p class="klein muted">Webseiten und Apps sperren kann eine Web-App auf iPhone und iPad nicht (das erlaubt Apple nur Apps aus dem App Store).
+    Dafür: iOS-<b>Fokus</b> „Nicht stören“ plus <b>Bildschirmzeit → App-Limits</b>. Am Laptop macht das die Focus-Guard-App für Windows und Mac.</p>
+  <p class="klein muted">Damit der Fertig-Ton kommt, Focus Guard offen lassen (der Handy-Modus hält den Bildschirm an) und das Gerät nicht stumm schalten.</p>
+  <div class="reihe"><button class="knopf" type="button" data-close>Alles klar</button></div>
+</dialog>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>

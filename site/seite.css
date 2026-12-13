@@ -1,0 +1,88 @@
+/* Focus Guard Startseite: Farben wie die App (dunkel, helle Schrift, Rot als Akzent). Nichts von Dritten. */
+@font-face{font-family:Inter;font-weight:400;font-display:swap;src:url(fonts/Inter-Regular.woff2) format("woff2")}
+@font-face{font-family:Inter;font-weight:600;font-display:swap;src:url(fonts/Inter-SemiBold.woff2) format("woff2")}
+@font-face{font-family:Inter;font-weight:900;font-display:swap;src:url(fonts/Inter-Black.woff2) format("woff2")}
+
+:root{--bg:#0d0d0d;--panel:#161616;--line:#2c2c2a;--text:#edebe6;--muted:#9a9892;--red:#ff2d3a;--red-fill:#e30613}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%;scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--text);font:400 17px/1.6 Inter,system-ui,-apple-system,sans-serif;-webkit-font-smoothing:antialiased}
+a{color:inherit;text-underline-offset:3px;text-decoration-thickness:1px}
+a:hover{color:var(--red)}
+code{font:600 .9em ui-monospace,Menlo,Consolas,monospace;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:1px 6px;word-break:break-word}
+.muted{color:var(--muted)}
+.wrap{max-width:1120px;margin:0 auto;padding:0 24px}
+@media (max-width:600px){.wrap{padding:0 16px}}
+
+header{display:flex;align-items:center;justify-content:space-between;padding:22px 0;padding-top:max(22px,env(safe-area-inset-top))}
+.marke{display:flex;align-items:center;gap:12px;text-decoration:none;font:900 22px/1 Inter;letter-spacing:-.5px}
+.marke img{width:34px;height:34px;border-radius:8px}
+nav{display:flex;gap:22px;font-weight:600;font-size:15px}
+nav a{text-decoration:none;color:var(--muted)}
+nav a:hover{color:var(--text)}
+@media (max-width:720px){nav .neben{display:none}}
+
+.buehne{padding:64px 0 36px}
+.dach{font-weight:600;font-size:14px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);margin:0 0 18px}
+h1{font:900 clamp(46px,9vw,112px)/.93 Inter;letter-spacing:-.05em;margin:0 0 26px;max-width:12ch}
+h1 em{font-style:normal;color:var(--red)}
+.unter{font-size:clamp(18px,2.2vw,22px);color:var(--muted);max-width:44ch;margin:0 0 34px}
+.knoepfe{display:flex;flex-wrap:wrap;gap:12px;scroll-margin-top:24px}
+.knopf{display:flex;flex-direction:column;gap:2px;min-width:230px;padding:16px 22px;border-radius:18px;background:var(--text);color:var(--bg);text-decoration:none}
+.knopf:hover{color:var(--bg);background:#fff}
+.knopf.leise{background:transparent;color:var(--text);border:2px solid var(--line)}
+.knopf.leise:hover{border-color:var(--text);color:var(--text);background:transparent}
+.k-titel{font:900 20px/1.2 Inter}
+.k-unter{font-size:13px;font-weight:600;opacity:.7}
+@media (max-width:600px){.knopf{flex:1 1 100%}}
+.version{font-size:14px;color:var(--muted);margin:18px 0 0}
+
+.bild-gross{margin:20px 0 56px}
+.bild-gross img{width:100%;height:auto;border-radius:18px;border:1px solid var(--line);display:block}
+
+.raster{display:grid;gap:14px;margin:0 0 64px}
+.raster.drei{grid-template-columns:repeat(3,1fr)}
+@media (max-width:900px){.raster.drei{grid-template-columns:1fr 1fr}}
+@media (max-width:600px){.raster.drei{grid-template-columns:1fr}}
+.raster div{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:20px 20px 6px}
+.raster h3{font:900 20px/1.2 Inter;margin:0 0 6px;letter-spacing:-.01em}
+.raster p{color:var(--muted);margin:0 0 14px;font-size:16px}
+
+.screens{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;margin:0 0 72px}
+@media (max-width:720px){.screens{grid-template-columns:1fr;max-width:360px;margin-left:auto;margin-right:auto}}
+.screens figure{margin:0}
+.screens img{width:100%;height:auto;border-radius:16px;border:1px solid var(--line);display:block}
+.screens figcaption{color:var(--muted);font-size:15px;margin-top:10px}
+.screens b{color:var(--text)}
+
+.abschnitt{margin:0 0 64px;scroll-margin-top:24px}
+h2{font:900 clamp(30px,4.4vw,48px)/1.05 Inter;letter-spacing:-.035em;margin:0 0 18px}
+.schritte{padding-left:22px;margin:0 0 14px}
+.schritte li{margin:8px 0;color:var(--muted)}
+.schritte b{color:var(--text)}
+.zwei{display:grid;grid-template-columns:1.5fr 1fr;gap:28px;align-items:start}
+@media (max-width:820px){.zwei{grid-template-columns:1fr}}
+.qr-karte{display:flex;flex-direction:column;align-items:center;gap:8px;text-align:center;padding:28px;border-radius:22px;
+          background:var(--panel);border:1px solid var(--line);text-decoration:none}
+.qr-karte img{width:120px;height:120px;border-radius:28px}
+.qr-karte span{font:900 22px/1.2 Inter}
+.qr-karte small{color:var(--muted);font-size:14px}
+.qr-karte:hover{border-color:var(--text);color:var(--text)}
+
+details{border-top:1px solid var(--line);padding:14px 0}
+details:last-of-type{border-bottom:1px solid var(--line)}
+summary{cursor:pointer;font-weight:600;font-size:18px;list-style:none;display:flex;justify-content:space-between;gap:16px}
+summary::-webkit-details-marker{display:none}
+summary::after{content:"+";color:var(--muted);font-weight:400}
+details[open] summary::after{content:"−"}
+details p{color:var(--muted);margin:10px 0 4px}
+
+footer{border-top:1px solid var(--line);padding:26px 0 calc(26px + env(safe-area-inset-bottom));color:var(--muted);font-size:14px}
+.fuss{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
+
+/* Impressum & Datenschutz */
+.recht{padding:40px 0 56px;max-width:72ch}
+.recht h1{font-size:clamp(40px,7vw,72px);margin-bottom:30px}
+.recht h2{font-size:clamp(24px,3vw,30px);margin:40px 0 10px}
+.recht p,.recht li{color:var(--muted)}
+.recht b{color:var(--text);font-weight:600}

@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
     tags: ["v*"]
+    # Nur Webseite/Handbuch geändert: keine neue App bauen (die Webseite hat ihren eigenen Workflow)
+    paths-ignore: ["site/**", "tools/site-test.mjs", ".github/workflows/pages.yml", "README.md", "docs/**"]
   pull_request:
   workflow_dispatch:
 

@@ -235,8 +235,11 @@ export const phraseOk = (p) => String(p).trim().toUpperCase() === PHRASE;
 // ---------- Fertig-Töne (gleiche Synthese wie src/alarm.rs) ----------
 
 export const RATE = 22050;
-export const SOUNDS = ["pling", "glocke", "gong", "marimba", "fanfare", "wecker", "aus"];
-export const SOUND_NAMES = { pling: "Pling", glocke: "Glocke", gong: "Gong", marimba: "Marimba", fanfare: "Fanfare", wecker: "Wecker", aus: "Aus" };
+export const SOUNDS = ["pling", "glocke", "gong", "marimba", "fanfare", "wecker", "eigen", "aus"];
+export const SOUND_NAMES = { pling: "Pling", glocke: "Glocke", gong: "Gong", marimba: "Marimba", fanfare: "Fanfare", wecker: "Wecker", eigen: "Eigener Ton", aus: "Aus" };
+/** Eigener Ton: längstes Stück, das gespielt wird (wie in der App), und größte Datei */
+export const CUSTOM_MAX_SECS = 30;
+export const CUSTOM_MAX_BYTES = 15 * 1024 * 1024;
 export const DURATIONS = [[0, "Einmal"], [5, "5 s"], [10, "10 s"], [30, "30 s"], [60, "1 Min."], [-1, "Bis ich klicke"]];
 
 function render(total, notes) {
@@ -318,7 +321,7 @@ export function soundSamples(name) {
 
 // ---------- Gespeicherter Zustand ----------
 
-export const DEFAULT_SETTINGS = { minutes: 45, profile: "lernen", sound: "pling", soundSecs: 0, phoneMode: true };
+export const DEFAULT_SETTINGS = { minutes: 45, profile: "lernen", sound: "pling", soundSecs: 0, phoneMode: true, customName: "" };
 
 /** Gespeichertes einlesen und alles Unsinnige durch Vorgaben ersetzen. */
 export function sanitizeSettings(raw) {
@@ -329,6 +332,7 @@ export function sanitizeSettings(raw) {
   if (!SOUNDS.includes(s.sound)) s.sound = DEFAULT_SETTINGS.sound;
   if (!DURATIONS.some(([v]) => v === s.soundSecs)) s.soundSecs = DEFAULT_SETTINGS.soundSecs;
   s.phoneMode = s.phoneMode !== false;
+  s.customName = typeof s.customName === "string" ? s.customName.slice(0, 120) : "";
   return s;
 }
 

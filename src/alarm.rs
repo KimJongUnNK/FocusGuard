@@ -1,9 +1,10 @@
 //! Alarm-Ton: 1-s-Sirene (880/660 Hz) im Speicher, in Dauerschleife über Windows PlaySound.
-//! Fertig-Töne: sechs zur Auswahl, alle hier erzeugt (keine Sound-Dateien in der exe).
+//! Fertig-Töne: sechs zur Auswahl, alle hier erzeugt (keine Sound-Dateien in der exe), plus ein eigener Ton
+//! aus einer Datei (MP3, M4A, WAV, FLAC, OGG), der beim Auswählen in WAV umgewandelt wird.
 
 use serde::{Deserialize, Serialize};
 use std::f64::consts::PI;
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 /// Welcher Ton kommt, wenn der Fokus fertig ist.
@@ -17,11 +18,14 @@ pub enum Sound {
     Marimba,
     Fanfare,
     Wecker,
+    /// Eigene Datei (umgewandelt in `eigener-ton.wav` im Datenordner)
+    Eigen,
     Aus,
 }
 
 impl Sound {
-    pub const ALL: [Sound; 7] = [Sound::Pling, Sound::Glocke, Sound::Gong, Sound::Marimba, Sound::Fanfare, Sound::Wecker, Sound::Aus];
+    pub const ALL: [Sound; 8] =
+        [Sound::Pling, Sound::Glocke, Sound::Gong, Sound::Marimba, Sound::Fanfare, Sound::Wecker, Sound::Eigen, Sound::Aus];
     pub fn name(self) -> &'static str {
         match self {
             Sound::Pling => "Pling",
@@ -30,6 +34,7 @@ impl Sound {
             Sound::Marimba => "Marimba",
             Sound::Fanfare => "Fanfare",
             Sound::Wecker => "Wecker",
+            Sound::Eigen => "Eigener Ton",
             Sound::Aus => "Aus",
         }
     }
@@ -42,6 +47,7 @@ impl Sound {
             Sound::Marimba => "chime-marimba.wav",
             Sound::Fanfare => "chime-fanfare.wav",
             Sound::Wecker => "chime-wecker.wav",
+            Sound::Eigen => CUSTOM_FILE,
             Sound::Aus => "",
         }
     }
@@ -55,10 +61,127 @@ impl Sound {
             Sound::Marimba => (2, marimba),
             Sound::Fanfare => (3, fanfare),
             Sound::Wecker => (4, wecker),
+            Sound::Eigen => return custom_wav(),
             Sound::Aus => return None,
         };
         Some(CACHE[i].get_or_init(f).as_slice())
     }
+}
+
+// ---------- Eigener Ton ----------
+
+const CUSTOM_FILE: &str = "eigener-ton.wav";
+/// Längster eigener Ton (wird danach abgeschnitten und ausgeblendet)
+pub const CUSTOM_MAX_SECS: u32 = 30;
+
+/// Geladener eigener Ton. Bleibt bis Programmende im Speicher (Windows spielt direkt daraus); wird er ersetzt,
+/// bleibt der alte liegen, das sind höchstens ein paar MB pro Wechsel.
+static CUSTOM: Mutex<Option<&'static [u8]>> = Mutex::new(None);
+
+fn custom_path() -> std::path::PathBuf {
+    crate::paths::data_dir().join(CUSTOM_FILE)
+}
+
+fn custom_wav() -> Option<&'static [u8]> {
+    let mut g = CUSTOM.lock().unwrap_or_else(|p| p.into_inner());
+    if g.is_none() {
+        let data = std::fs::read(custom_path()).ok().filter(|d| d.len() > 44 && &d[0..4] == b"RIFF")?;
+        *g = Some(Box::leak(data.into_boxed_slice()));
+    }
+    *g
+}
+
+/// Gibt es einen eigenen Ton?
+pub fn has_custom() -> bool {
+    custom_wav().is_some()
+}
+
+/// Audiodatei einlesen (MP3, M4A/AAC, WAV, FLAC, OGG Vorbis), auf höchstens 30 s und 2 Kanäle bringen und
+/// als eigenen Ton speichern. Danach spielt `Sound::Eigen` ihn.
+pub fn import_custom(src: &std::path::Path) -> Result<(), String> {
+    let wav_bytes = decode_to_wav(src, CUSTOM_MAX_SECS)?;
+    crate::paths::write_atomic(&custom_path(), &wav_bytes).map_err(|e| format!("Nicht gespeichert: {e}"))?;
+    *CUSTOM.lock().unwrap_or_else(|p| p.into_inner()) = Some(Box::leak(wav_bytes.into_boxed_slice()));
+    Ok(())
+}
+
+/// Datei -> WAV (16 Bit, Original-Abtastrate, 1 oder 2 Kanäle), höchstens `max_secs`, Ende sanft ausgeblendet.
+pub fn decode_to_wav(src: &std::path::Path, max_secs: u32) -> Result<Vec<u8>, String> {
+    use symphonia::core::audio::SampleBuffer;
+    use symphonia::core::codecs::{DecoderOptions, CODEC_TYPE_NULL};
+    use symphonia::core::errors::Error;
+    use symphonia::core::formats::FormatOptions;
+    use symphonia::core::io::MediaSourceStream;
+    use symphonia::core::meta::MetadataOptions;
+    use symphonia::core::probe::Hint;
+
+    const UNREADABLE: &str = "Diese Datei kann Focus Guard nicht abspielen. Geht: MP3, M4A, WAV, FLAC, OGG.";
+    let file = std::fs::File::open(src).map_err(|e| format!("Datei nicht lesbar: {e}"))?;
+    let mss = MediaSourceStream::new(Box::new(file), Default::default());
+    let mut hint = Hint::new();
+    if let Some(ext) = src.extension().and_then(|e| e.to_str()) {
+        hint.with_extension(ext);
+    }
+    let probed = symphonia::default::get_probe()
+        .format(&hint, mss, &FormatOptions::default(), &MetadataOptions::default())
+        .map_err(|_| UNREADABLE.to_string())?;
+    let mut format = probed.format;
+    let track = format.tracks().iter().find(|t| t.codec_params.codec != CODEC_TYPE_NULL).ok_or(UNREADABLE)?;
+    let track_id = track.id;
+    let mut decoder =
+        symphonia::default::get_codecs().make(&track.codec_params, &DecoderOptions::default()).map_err(|_| UNREADABLE.to_string())?;
+    let (mut rate, mut channels) = (track.codec_params.sample_rate.unwrap_or(0), 0usize);
+    let mut pcm: Vec<i16> = Vec::new();
+    let mut limit = usize::MAX;
+    loop {
+        let packet = match format.next_packet() {
+            Ok(p) => p,
+            Err(Error::IoError(e)) if e.kind() == std::io::ErrorKind::UnexpectedEof => break,
+            Err(Error::ResetRequired) => break,
+            Err(_) if !pcm.is_empty() => break, // kaputtes Ende: das Gelesene reicht
+            Err(_) => return Err(UNREADABLE.into()),
+        };
+        if packet.track_id() != track_id {
+            continue;
+        }
+        let decoded = match decoder.decode(&packet) {
+            Ok(d) => d,
+            Err(Error::DecodeError(_)) => continue, // einzelnes kaputtes Paket überspringen
+            Err(_) if !pcm.is_empty() => break,
+            Err(_) => return Err(UNREADABLE.into()),
+        };
+        let spec = *decoded.spec();
+        let n_in = spec.channels.count().max(1);
+        if channels == 0 {
+            rate = spec.rate;
+            channels = n_in.min(2);
+            limit = (rate as usize) * (max_secs as usize) * channels;
+        }
+        let mut sb = SampleBuffer::<i16>::new(decoded.capacity() as u64, spec);
+        sb.copy_interleaved_ref(decoded);
+        for frame in sb.samples().chunks(n_in) {
+            pcm.extend_from_slice(&frame[..channels.min(frame.len())]);
+            if channels == 2 && frame.len() == 1 {
+                pcm.push(frame[0]);
+            }
+        }
+        if pcm.len() >= limit {
+            pcm.truncate(limit);
+            break;
+        }
+    }
+    if channels == 0 || rate == 0 || pcm.len() < (rate as usize / 10) * channels {
+        return Err("Die Datei ist leer oder zu kurz.".into());
+    }
+    // Ende 0,3 s ausblenden (abgeschnitten oder nicht): kein Knacken beim Wiederholen
+    let fade = ((rate as usize) * 3 / 10 * channels).min(pcm.len());
+    let start = pcm.len() - fade;
+    for (k, v) in pcm[start..].iter_mut().enumerate() {
+        let g = 1.0 - (k / channels) as f32 / (fade / channels).max(1) as f32;
+        *v = (*v as f32 * g) as i16;
+    }
+    let bytes: Vec<u8> = pcm.iter().flat_map(|v| v.to_le_bytes()).collect();
+    Ok(wav_spec(rate, channels as u16, &bytes))
 }
 
 /// Wie lange der Fertig-Ton läuft. 0 = einmal, `UNTIL_CLICK` = bis das Fertig-Fenster geschlossen wird.
@@ -180,16 +303,21 @@ pub fn siren_wav() -> &'static [u8] {
 }
 
 fn wav(rate: u32, pcm: &[u8]) -> Vec<u8> {
+    wav_spec(rate, 1, pcm)
+}
+
+/// WAV-Datei (PCM 16 Bit) mit beliebiger Abtastrate und Kanalzahl.
+fn wav_spec(rate: u32, channels: u16, pcm: &[u8]) -> Vec<u8> {
     let mut w = Vec::with_capacity(44 + pcm.len());
     w.extend_from_slice(b"RIFF");
     w.extend_from_slice(&(36 + pcm.len() as u32).to_le_bytes());
     w.extend_from_slice(b"WAVEfmt ");
     w.extend_from_slice(&16u32.to_le_bytes());
     w.extend_from_slice(&1u16.to_le_bytes()); // PCM
-    w.extend_from_slice(&1u16.to_le_bytes()); // mono
+    w.extend_from_slice(&channels.to_le_bytes());
     w.extend_from_slice(&rate.to_le_bytes());
-    w.extend_from_slice(&(rate * 2).to_le_bytes());
-    w.extend_from_slice(&2u16.to_le_bytes());
+    w.extend_from_slice(&(rate * 2 * u32::from(channels)).to_le_bytes()); // Bytes pro Sekunde
+    w.extend_from_slice(&(2 * channels).to_le_bytes()); // Bytes pro Abtastzeitpunkt
     w.extend_from_slice(&16u16.to_le_bytes());
     w.extend_from_slice(b"data");
     w.extend_from_slice(&(pcm.len() as u32).to_le_bytes());
@@ -311,6 +439,8 @@ impl Alarm {
     /// Fertig-Ton: `secs` = 0 einmal, sonst so lange wiederholen (`UNTIL_CLICK`: bis `stop`).
     pub fn play_sound(&mut self, sound: Sound, secs: u32) {
         self.stop();
+        // Eigener Ton gewählt, Datei aber weg: lieber Pling als Stille
+        let sound = if sound == Sound::Eigen && sound.wav().is_none() { Sound::Pling } else { sound };
         let Some(data) = sound.wav() else { return };
         let looped = secs > 0;
         if looped {
@@ -372,6 +502,9 @@ mod tests {
     #[test]
     fn every_finish_sound_is_a_valid_audible_wav() {
         for s in Sound::ALL {
+            if s == Sound::Eigen {
+                continue; // hängt von der gewählten Datei ab, eigener Test unten
+            }
             let Some(w) = s.wav() else {
                 assert_eq!(s, Sound::Aus);
                 continue;
@@ -386,6 +519,51 @@ mod tests {
             let last = i16::from_le_bytes([w[w.len() - 2], w[w.len() - 1]]).unsigned_abs();
             assert!(last < 1500, "{s:?}: {last}");
         }
+    }
+
+    /// Stereo-WAV, 44,1 kHz, `secs` lang (440 Hz links, 660 Hz rechts)
+    fn stereo_wav(secs: f32) -> Vec<u8> {
+        let rate = 44100u32;
+        let n = (rate as f32 * secs) as usize;
+        let mut pcm = Vec::with_capacity(n * 4);
+        for i in 0..n {
+            let t = i as f32 / rate as f32;
+            for f in [440.0f32, 660.0] {
+                pcm.extend_from_slice(&((0.5 * (2.0 * std::f32::consts::PI * f * t).sin() * 32767.0) as i16).to_le_bytes());
+            }
+        }
+        wav_spec(rate, 2, &pcm)
+    }
+
+    fn header(w: &[u8]) -> (u16, u32, u32, u16, usize) {
+        let u16_at = |o: usize| u16::from_le_bytes([w[o], w[o + 1]]);
+        let u32_at = |o: usize| u32::from_le_bytes(w[o..o + 4].try_into().unwrap());
+        (u16_at(22), u32_at(24), u32_at(28), u16_at(32), u32_at(40) as usize)
+    }
+
+    #[test]
+    fn own_file_is_converted_trimmed_and_faded() {
+        let d = crate::testutil::TempDir::new();
+        let src = d.path().join("ton.wav");
+        std::fs::write(&src, stereo_wav(3.0)).unwrap();
+        let w = decode_to_wav(&src, 30).unwrap();
+        let (ch, rate, byte_rate, block, data) = header(&w);
+        assert_eq!((ch, rate, byte_rate, block), (2, 44100, 44100 * 4, 4));
+        assert_eq!(data, 44100 * 3 * 4, "ganze 3 s");
+        assert_eq!(data, w.len() - 44);
+        // zu lang: auf max_secs gekürzt, Ende ausgeblendet
+        std::fs::write(&src, stereo_wav(4.0)).unwrap();
+        let w = decode_to_wav(&src, 2).unwrap();
+        assert_eq!(header(&w).4, 44100 * 2 * 4);
+        let last = i16::from_le_bytes([w[w.len() - 2], w[w.len() - 1]]).unsigned_abs();
+        assert!(last < 200, "Ende leise: {last}");
+        // Kaputtes / keine Audiodatei
+        std::fs::write(&src, b"kein ton").unwrap();
+        assert!(decode_to_wav(&src, 30).is_err());
+        assert!(decode_to_wav(&d.path().join("fehlt.mp3"), 30).is_err());
+        // zu kurz
+        std::fs::write(&src, stereo_wav(0.02)).unwrap();
+        assert!(decode_to_wav(&src, 30).is_err());
     }
 
     #[test]

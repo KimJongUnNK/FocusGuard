@@ -535,8 +535,25 @@ impl FocusApp {
                 }
             }
             Dialog::Sound { sound, secs } => {
-                match dialogs::sound(ui, sound, secs) {
+                let custom_name = self.ctl.settings.finish_custom_name.clone();
+                match dialogs::sound(ui, sound, secs, &custom_name) {
                     dialogs::SoundAction::None => {}
+                    dialogs::SoundAction::PickFile => {
+                        if let Some(path) = pick_audio_file() {
+                            match crate::alarm::import_custom(&path) {
+                                Ok(()) => {
+                                    self.ctl.settings.finish_custom_name =
+                                        path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+                                    self.ctl.save_settings();
+                                    *sound = crate::alarm::Sound::Eigen;
+                                    if self.ctl.violation_secs().is_none() {
+                                        self.ctl.alarm.play_sound(crate::alarm::Sound::Eigen, 0);
+                                    }
+                                }
+                                Err(e) => self.ctl.notices.push(Notice::Error("Ton nicht übernommen".into(), e)),
+                            }
+                        }
+                    }
                     dialogs::SoundAction::Preview(s) => {
                         // nicht mitten in einen Handy-Alarm reinspielen
                         if self.ctl.violation_secs().is_none() {
@@ -1424,5 +1441,20 @@ impl FocusApp {
 impl Drop for FocusApp {
     fn drop(&mut self) {
         self.ctl.shutdown();
+    }
+}
+
+/// Audiodatei wählen (echter Windows-/Mac-Dialog). Linux (nur Entwicklung): keiner.
+fn pick_audio_file() -> Option<std::path::PathBuf> {
+    #[cfg(any(windows, target_os = "macos"))]
+    {
+        rfd::FileDialog::new()
+            .set_title("Eigener Fertig-Ton")
+            .add_filter("Audio", &["mp3", "m4a", "aac", "wav", "flac", "ogg", "oga", "m4r"])
+            .pick_file()
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        None
     }
 }

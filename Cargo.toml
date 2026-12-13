@@ -1,6 +1,6 @@
 [package]
 name = "focus-guard"
-version = "2.17.0"
+version = "2.18.0"
 edition = "2021"
 description = "Fokus-Modus: sperrt Seiten, erkennt das Handy in der Hand per Webcam."
 license = "MIT"
@@ -11,6 +11,8 @@ name = "FocusGuard"
 path = "src/main.rs"
 
 [dependencies]
+# Eigener Fertig-Ton: MP3/M4A/WAV/FLAC/OGG in reinem Rust einlesen (Windows spielt nur WAV)
+symphonia = { version = "0.5", default-features = false, features = ["mp3", "aac", "isomp4", "wav", "flac", "vorbis", "ogg", "pcm"] }
 eframe = { version = "0.38", default-features = false, features = ["default_fonts", "wgpu", "glow", "x11", "wayland"] }
 # wgpu mit allen Backends (Vulkan, DX12, GL): "nur DX12" ließ in 2.6.0 das Alarm-Fenster abstürzen (Invalid surface)
 tract-onnx = { version = "0.23", default-features = false }
@@ -37,6 +39,10 @@ windows = { version = "0.101", features = [
 [target.'cfg(unix)'.dependencies]
 # Ortszeit (localtime_r) und Signale
 libc = "0.2"
+
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+# Datei-Dialog (eigener Fertig-Ton): echte Windows-/Mac-Dialoge
+rfd = { version = "0.18", default-features = false }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # Kamera (AVFoundation), Menüleisten-Symbol, Prozesse

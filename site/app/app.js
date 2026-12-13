@@ -57,12 +57,71 @@ function ensureAudio() {
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return null;
     audio = new AC();
+    loadCustom(); // eigenen Ton schon bereitlegen, damit er am Ende sofort spielt
   }
   if (audio.state !== "running") audio.resume().catch(() => {});
   return audio;
 }
 
+// ---------- Eigener Ton (Datei auf diesem Gerät, im IndexedDB-Speicher) ----------
+
+let customBuf = null;
+const DB = "focusguard";
+
+function idb(mode, fn) {
+  return new Promise((resolve, reject) => {
+    if (!("indexedDB" in window)) return reject(new Error("kein Speicher"));
+    const req = indexedDB.open(DB, 1);
+    req.onupgradeneeded = () => req.result.createObjectStore("dateien");
+    req.onerror = () => reject(req.error);
+    req.onsuccess = () => {
+      const tx = req.result.transaction("dateien", mode);
+      const r = fn(tx.objectStore("dateien"));
+      tx.oncomplete = () => resolve(r && r.result);
+      tx.onerror = () => reject(tx.error);
+    };
+  });
+}
+
+/** Gespeicherten eigenen Ton dekodieren (braucht den Audio-Kontext). */
+async function loadCustom() {
+  if (customBuf || !audio || !settings.customName) return customBuf;
+  try {
+    const rec = await idb("readonly", (st) => st.get("eigenerTon"));
+    if (rec && rec.data) customBuf = await audio.decodeAudioData(rec.data.slice(0));
+  } catch {
+    customBuf = null;
+  }
+  return customBuf;
+}
+
+/** Datei übernehmen: prüfen (abspielbar?), speichern, als eigenen Ton setzen. */
+async function takeCustom(file) {
+  if (!file) return "Keine Datei.";
+  if (file.size > L.CUSTOM_MAX_BYTES) return "Die Datei ist zu groß (max. 15 MB).";
+  const c = ensureAudio();
+  if (!c) return "Dieser Browser kann keine Töne abspielen.";
+  const data = await file.arrayBuffer();
+  let buf;
+  try {
+    buf = await c.decodeAudioData(data.slice(0));
+  } catch {
+    return "Diese Datei kann der Browser nicht abspielen. Geht: MP3, M4A, WAV.";
+  }
+  if (!buf || buf.duration < 0.1) return "Die Datei ist leer oder zu kurz.";
+  try {
+    await idb("readwrite", (st) => st.put({ name: file.name, type: file.type, data }, "eigenerTon"));
+  } catch {
+    return "Nicht gespeichert (Speicher voll oder privater Modus).";
+  }
+  customBuf = buf;
+  settings.customName = file.name;
+  saveSettings();
+  return null;
+}
+
 function bufferFor(name) {
+  if (name === "eigen") return customBuf;
   if (buffers[name]) return buffers[name];
   const s = L.soundSamples(name);
   if (!s || !audio) return null;
@@ -77,13 +136,17 @@ function playSound(name, secs) {
   stopSound();
   const c = ensureAudio();
   if (!c) return;
-  const b = bufferFor(name);
+  // eigener Ton nicht (mehr) da: lieber Pling als Stille
+  const b = bufferFor(name) || (name === "eigen" ? bufferFor("pling") : null);
   if (!b) return;
   const src = c.createBufferSource();
   src.buffer = b;
   src.loop = secs !== 0;
+  const max = Math.min(b.duration, L.CUSTOM_MAX_SECS); // lange Dateien: nur die ersten 30 s
+  if (src.loop) src.loopEnd = max;
   src.connect(c.destination);
-  src.start();
+  if (src.loop) src.start();
+  else src.start(0, 0, max);
   playing = src;
   chimeUntilClick = secs === -1;
   if (secs > 0) stopTimer = setTimeout(stopSound, secs * 1000);
@@ -485,7 +548,12 @@ $("statistikLink").addEventListener("click", () => {
 // Fertig-Ton
 let tonWahl = { sound: settings.sound, secs: settings.soundSecs };
 function renderTon() {
-  for (const b of $("tonListe").children) b.classList.toggle("an", b.dataset.sound === tonWahl.sound);
+  for (const b of $("tonListe").children) {
+    b.classList.toggle("an", b.dataset.sound === tonWahl.sound);
+    if (b.dataset.sound === "eigen") b.hidden = !settings.customName; // erst nach dem Auswählen einer Datei
+  }
+  $("tonDatei").textContent = settings.customName ? "Andere Datei …" : "Eigene Datei …";
+  $("tonDateiName").textContent = settings.customName ? `Eigener Ton: ${settings.customName}` : "MP3, M4A, WAV · bis 30 s";
   for (const b of $("tonDauer").children) {
     b.classList.toggle("an", Number(b.dataset.secs) === tonWahl.secs);
     b.disabled = tonWahl.sound === "aus";
@@ -520,6 +588,24 @@ for (const [secs, label] of L.DURATIONS) {
   });
   $("tonDauer").append(b);
 }
+$("tonDatei").addEventListener("click", () => {
+  ensureAudio(); // iOS: Ton-Freigabe direkt beim Tippen
+  $("tonDateiFeld").click();
+});
+$("tonDateiFeld").addEventListener("change", async () => {
+  const f = $("tonDateiFeld").files && $("tonDateiFeld").files[0];
+  $("tonDateiFeld").value = "";
+  if (!f) return;
+  $("tonDateiName").textContent = "Wird geladen …";
+  const err = await takeCustom(f);
+  if (err) {
+    $("tonDateiName").textContent = err;
+    return;
+  }
+  tonWahl.sound = "eigen";
+  renderTon();
+  playSound("eigen", 0);
+});
 $("tonLink").addEventListener("click", () => {
   tonWahl = { sound: settings.sound, secs: settings.soundSecs };
   renderTon();

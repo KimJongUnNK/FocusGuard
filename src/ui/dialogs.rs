@@ -769,11 +769,13 @@ pub enum SoundAction {
     None,
     /// Ton zum Anhören abspielen
     Preview(crate::alarm::Sound),
+    /// Eigene Audiodatei auswählen
+    PickFile,
     /// Fenster zu; true = übernehmen
     Close(bool),
 }
 
-pub fn sound(ui: &mut Ui, sel: &mut crate::alarm::Sound, secs: &mut u32) -> SoundAction {
+pub fn sound(ui: &mut Ui, sel: &mut crate::alarm::Sound, secs: &mut u32, custom_name: &str) -> SoundAction {
     use crate::alarm::{Sound, DURATIONS};
     ui.set_width(width(ui, 460.0));
     ui.label(RichText::new("Fertig-Ton").font(black(24.0)));
@@ -782,14 +784,34 @@ pub fn sound(ui: &mut Ui, sel: &mut crate::alarm::Sound, secs: &mut u32) -> Soun
     ui.label(RichText::new("Welcher Ton").font(bold(15.0)));
     ui.label(RichText::new("Klicken zum Anhören.").font(bold(13.0)).color(MUTE));
     ui.add_space(4.0);
+    let has_custom = crate::alarm::has_custom();
     ui.horizontal_wrapped(|ui| {
         for s in Sound::ALL {
-            if super::widgets::chip(ui, s.name(), *sel == s).clicked() {
+            if s == Sound::Eigen && !has_custom {
+                continue; // erst nach dem Auswählen einer Datei
+            }
+            let r = super::widgets::chip(ui, s.name(), *sel == s);
+            let r = if s == Sound::Eigen && !custom_name.is_empty() { r.on_hover_text(custom_name) } else { r };
+            if r.clicked() {
                 *sel = s;
                 act = SoundAction::Preview(s);
             }
         }
     });
+    ui.add_space(6.0);
+    if cfg!(any(windows, target_os = "macos")) {
+        ui.horizontal(|ui| {
+            if ghost_button(ui, if has_custom { "Andere Datei …" } else { "Eigene Datei …" }, true).clicked() {
+                act = SoundAction::PickFile;
+            }
+            let hint = if has_custom && !custom_name.is_empty() {
+                format!("Eigener Ton: {custom_name}")
+            } else {
+                "MP3, M4A, WAV, FLAC, OGG · bis 30 s".to_string()
+            };
+            ui.label(RichText::new(hint).font(bold(13.0)).color(MUTE));
+        });
+    }
     ui.add_space(12.0);
     ui.add_enabled_ui(*sel != Sound::Aus, |ui| {
         ui.label(RichText::new("Wie lange").font(bold(15.0)));

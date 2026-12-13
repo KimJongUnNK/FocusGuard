@@ -218,6 +218,9 @@ pub struct Settings {
     pub mega_brave_url: String,
     /// Fertig-Ton
     pub finish_sound: crate::alarm::Sound,
+    /// Name der Datei, aus der der eigene Fertig-Ton stammt (nur zur Anzeige)
+    #[serde(default)]
+    pub finish_custom_name: String,
     /// So lange läuft der Fertig-Ton: 0 = einmal, Sekunden, `alarm::UNTIL_CLICK` = bis zum Klick
     pub finish_secs: u32,
     /// Stand der Erkennungs-Abstimmung dieser Datei. Ältere Dateien bekommen beim Laden
@@ -263,6 +266,7 @@ impl Default for Settings {
             mega_cut_apps: DEFAULT_MEGA_CUT_APPS.iter().map(|s| s.to_string()).collect(),
             mega_brave_url: DEFAULT_MEGA_BRAVE_URL.to_string(),
             finish_sound: crate::alarm::Sound::Pling,
+            finish_custom_name: String::new(),
             finish_secs: 0,
             tuning: TUNING,
             learned_path: None,

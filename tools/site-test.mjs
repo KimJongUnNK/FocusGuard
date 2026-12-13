@@ -119,8 +119,8 @@ test("Notausstieg-Regeln", () => {
 test("Fertig-Töne: hörbar, nicht übersteuert, enden leise", () => {
   for (const name of L.SOUNDS) {
     const s = L.soundSamples(name);
-    if (name === "aus") {
-      assert.equal(s, null);
+    if (name === "aus" || name === "eigen") {
+      assert.equal(s, null, "kommt nicht aus der Synthese");
       continue;
     }
     const secs = s.length / L.RATE;

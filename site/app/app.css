@@ -106,6 +106,8 @@ dialog::backdrop{background:rgba(0,0,0,.72)}
 dialog h2{font:900 26px/1.1 Inter;letter-spacing:-.02em;margin:0 0 12px;padding-bottom:10px;border-bottom:3px solid var(--ink)}
 dialog p{margin:10px 0}
 .abschnitt{font-weight:900;margin-top:16px!important}
+.eigen-zeile{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:10px}
+.eigen-zeile .muted{overflow-wrap:anywhere}
 .reihe{display:flex;justify-content:space-between;gap:10px;margin-top:18px;flex-wrap:wrap}
 .reihe .knopf{min-width:0;flex:1}
 textarea{width:100%;border-radius:14px;border:2px solid var(--line);background:var(--field);color:var(--ink);padding:10px 12px;

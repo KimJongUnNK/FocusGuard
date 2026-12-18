@@ -482,7 +482,8 @@ pub fn clip_editor(ui: &mut Ui, e: &mut ClipEditor, playing: bool) -> ClipAction
     // Leertaste = Anhören/Stopp. Vorher abfangen, sonst löst sie zusätzlich den fokussierten Knopf aus.
     let space = ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Space));
     if playing {
-        ui.ctx().request_repaint_after(std::time::Duration::from_millis(250));
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_millis(250));
     }
     ui.set_width(width(ui, 560.0));
     ui.label(RichText::new("Ausschnitt wählen").font(black(26.0)));
@@ -594,7 +595,11 @@ pub fn clip_editor(ui: &mut Ui, e: &mut ClipEditor, playing: bool) -> ClipAction
                 let lf = l as f32;
                 // länger als das Lied geht auch: dann eben bis zum Ende
                 let on = (e.len - lf.min(total)).abs() < 0.05;
-                let label = if l < 60 { format!("{l} s") } else { format!("{} Min.", l / 60) };
+                let label = if l < 60 {
+                    format!("{l} s")
+                } else {
+                    format!("{} Min.", l / 60)
+                };
                 let r = super::widgets::chip(ui, &label, on);
                 if r.clicked() {
                     let mid = e.start + e.len / 2.0;
@@ -608,7 +613,9 @@ pub fn clip_editor(ui: &mut Ui, e: &mut ClipEditor, playing: bool) -> ClipAction
         if ghost_button(ui, "Abbrechen", true).clicked() {
             act = ClipAction::Cancel;
         }
-        if ghost_button(ui, if playing { "Stopp" } else { "Anhören" }, src.is_some()).clicked() || (space && src.is_some()) {
+        if ghost_button(ui, if playing { "Stopp" } else { "Anhören" }, src.is_some()).clicked()
+            || (space && src.is_some())
+        {
             act = ClipAction::Preview;
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -621,6 +628,17 @@ pub fn clip_editor(ui: &mut Ui, e: &mut ClipEditor, playing: bool) -> ClipAction
 }
 
 // ---------- App-Auswahl ----------
+
+/// Längste Chip-Beschriftung; längere Namen werden gekürzt (ganzer Name als Hinweis beim Drüberfahren)
+const SHORT: usize = 26;
+
+fn short(s: &str) -> String {
+    if s.chars().count() > SHORT {
+        s.chars().take(SHORT - 1).collect::<String>() + "…"
+    } else {
+        s.to_string()
+    }
+}
 
 /// Apps anhaken statt Namen abtippen: gefundene Programme (installiert + laufend), Suche, eigene Namen.
 pub struct AppPicker {
@@ -683,12 +701,15 @@ impl AppPicker {
                 ui.label(RichText::new("Keine.").color(MUTE));
             }
             for (i, id) in self.selected.iter().enumerate() {
-                let r = ui
-                    .add_enabled_ui(!readonly, |ui| {
-                        super::widgets::chip(ui, &format!("{}  ×", self.label_of(id)), true)
-                    })
-                    .inner;
-                if r.on_hover_text("Entfernen").clicked() {
+                // Chip direkt (kein Unterbereich): nur so bricht die Zeile um, statt den Dialog breiter als das Fenster zu machen
+                let label = short(&self.label_of(id));
+                let text = if readonly {
+                    label
+                } else {
+                    format!("{label}  ×")
+                };
+                let r = super::widgets::chip(ui, &text, true);
+                if !readonly && r.on_hover_text("Entfernen").clicked() {
                     remove = Some(i);
                 }
             }
@@ -745,7 +766,13 @@ impl AppPicker {
                             }
                             for f in hits {
                                 let on = self.selected.contains(&f.id);
-                                if super::widgets::chip(ui, &f.label, on).clicked() {
+                                let r = super::widgets::chip(ui, &short(&f.label), on);
+                                let r = if f.label.chars().count() > SHORT {
+                                    r.on_hover_text(&f.label)
+                                } else {
+                                    r
+                                };
+                                if r.clicked() {
                                     if on {
                                         self.selected.retain(|x| x != &f.id);
                                     } else {

@@ -573,7 +573,16 @@ impl FocusApp {
             .backdrop_color(Color32::from_black_alpha(170));
         // Esc / Klick daneben = Abbrechen. Vorher abfragen: ein Textfeld würde Esc sonst schlucken.
         let esc = ctx.input(|i| i.key_pressed(Key::Escape));
-        let resp = modal.show(ctx, |ui| match &mut d {
+        let max_h = (ctx.content_rect().height() - 96.0).max(200.0);
+        let resp = modal.show(ctx, |ui| {
+            // Feste Scrollleiste: nimmt Platz ein statt über Knöpfen zu liegen.
+            ui.spacing_mut().scroll = egui::style::ScrollStyle::solid();
+            egui::ScrollArea::vertical()
+                .id_salt("dialog-scroll")
+                .max_height(max_h)
+                .min_scrolled_height(max_h)
+                .auto_shrink([true, true])
+                .show(ui, |ui| match &mut d {
             Dialog::Message { title, text, error } => {
                 if dialogs::message(ui, title, text, *error) {
                     keep = false;
@@ -772,6 +781,7 @@ impl FocusApp {
                     }
                 }
             }
+                })
         });
         if keep && (esc || resp.backdrop_response.clicked()) {
             keep = false;
@@ -1886,7 +1896,9 @@ fn pick_audio_file() -> Option<std::path::PathBuf> {
             .set_title("Eigener Fertig-Ton")
             .add_filter(
                 "Audio",
-                &["mp3", "m4a", "aac", "wav", "aiff", "aif", "aifc", "flac", "ogg", "oga", "m4r"],
+                &[
+                    "mp3", "m4a", "aac", "wav", "aiff", "aif", "aifc", "flac", "ogg", "oga", "m4r",
+                ],
             )
             .pick_file()
     }

@@ -851,7 +851,9 @@ mod tests {
         let n = (rate as f32 * secs) as u32;
         let mut ssnd = vec![0u8; 8]; // offset + blockSize
         for i in 0..n {
-            let v = (0.5 * (2.0 * std::f32::consts::PI * 440.0 * i as f32 / rate as f32).sin() * 32767.0) as i16;
+            let v = (0.5
+                * (2.0 * std::f32::consts::PI * 440.0 * i as f32 / rate as f32).sin()
+                * 32767.0) as i16;
             ssnd.extend_from_slice(&v.to_be_bytes());
         }
         // 80-Bit extended: Exponent + Mantisse (ganzzahlige Rate)

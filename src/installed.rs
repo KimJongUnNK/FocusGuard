@@ -16,6 +16,24 @@ pub struct Found {
 fn is_noise(name: &str) -> bool {
     let n = name.to_lowercase();
     [
+        // Hilfsverknüpfungen, Systemwerkzeuge, Dokumentation: keine Apps zum Sperren
+        "autostart",
+        "tools",
+        "verifier",
+        "recovery",
+        "control panel",
+        "systemsteuerung",
+        "senden",
+        "send to",
+        "handbuch",
+        "manual",
+        "license",
+        "lizenz",
+        "release notes",
+        "website",
+        "support",
+        "debug",
+        "diagnose",
         "unins",
         "uninstall",
         "deinstall",
@@ -38,7 +56,9 @@ fn is_noise(name: &str) -> bool {
 pub fn merge(items: impl IntoIterator<Item = (String, String)>) -> Vec<Found> {
     let mut out: Vec<Found> = Vec::new();
     for (label, raw) in items {
-        if is_noise(&label) || is_noise(&raw) {
+        // nur den Dateinamen prüfen, nicht den Ordner ("…\\Support\\App.exe" ist trotzdem eine App)
+        let stem = raw.rsplit(['\\', '/']).next().unwrap_or(&raw);
+        if is_noise(&label) || is_noise(stem) {
             continue;
         }
         let Some(id) = crate::apps::normalize_app(&raw) else {
@@ -149,6 +169,17 @@ mod win {
                         .map(|s| s.to_string_lossy().to_string())
                         .unwrap_or_default();
                     // Squirrel-Apps (Discord, Teams alt …): Verknüpfung startet Update.exe, das Programm heißt wie die Verknüpfung
+                    // Windows-eigene Werkzeuge (System32, SDK-Kits) sind keine Apps zum Sperren
+                    let lower = t.to_string_lossy().to_lowercase();
+                    let windir = std::env::var("WINDIR")
+                        .unwrap_or_else(|_| r"C:\Windows".into())
+                        .to_lowercase();
+                    if lower.starts_with(&windir)
+                        || lower.contains(r"\windows kits\")
+                        || lower.contains(r"\microsoft sdks\")
+                    {
+                        continue;
+                    }
                     let squirrel = t
                         .file_name()
                         .is_some_and(|n| n.eq_ignore_ascii_case("update.exe"));
@@ -209,6 +240,31 @@ mod tests {
             ),
             ("Spotify".to_string(), "Spotify".to_string()),
         ]);
+        let more = merge(vec![
+            (
+                "Administrative Tools".to_string(),
+                "control.exe".to_string(),
+            ),
+            (
+                "Application Verifier (X64)".to_string(),
+                "appverif.exe".to_string(),
+            ),
+            ("App Recovery".to_string(), "recovery.exe".to_string()),
+            (
+                "Ableton USB Audio Control Panel Autostart".to_string(),
+                "ctrlpanel.exe".to_string(),
+            ),
+            ("An OneNote senden".to_string(), "onenotem.exe".to_string()),
+            (
+                "Obsidian".to_string(),
+                r"C:\Users\x\AppData\Local\Programs\Support Tools\Obsidian.exe".to_string(),
+            ),
+        ]);
+        assert_eq!(
+            more.iter().map(|x| x.id.as_str()).collect::<Vec<_>>(),
+            ["obsidian"],
+            "Ordnername zählt nicht, Hilfsverknüpfungen schon"
+        );
         let ids: Vec<&str> = f.iter().map(|x| x.id.as_str()).collect();
         assert_eq!(ids, ["brave", "discord", "spotify", "whatsapp"]);
         assert_eq!(f[0].label, "Brave");

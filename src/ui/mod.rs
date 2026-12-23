@@ -174,7 +174,12 @@ impl FocusApp {
     }
 
     fn play(&mut self) {
-        if self.ctl.active() || self.ctl.starting() || !self.dialogs.is_empty() {
+        // Fertig-Meldung offen: Enter/Leertaste schließt sie, startet aber keinen neuen Fokus
+        if self.ctl.active()
+            || self.ctl.starting()
+            || !self.dialogs.is_empty()
+            || self.ctl.finished.is_some()
+        {
             return;
         }
         // Beim ersten Start einmal die https-Sperrseite anbieten
@@ -1204,41 +1209,67 @@ impl FocusApp {
         });
     }
 
-    /// Mega-Fokus: Start-Knöpfe der erlaubten Apps, WLAN und Bluetooth. Die einzigen Wege aus diesem "System".
-    fn mega_bar(&mut self, ui: &mut Ui) {
+    /// Mega-Fokus: Beschriftungen der Start-Knöpfe (erlaubte Apps, dann WLAN und Bluetooth).
+    fn mega_labels(&self) -> (Vec<crate::mega::Launcher>, Vec<String>) {
         let launchers =
             crate::mega::launchers(self.ctl.settings.mega_list(self.ctl.settings.profile));
-        let font = bold(14.0);
-        let mut labels: Vec<String> = launchers.iter().map(|l| l.label.clone()).collect();
+        let mut labels: Vec<String> = launchers.iter().map(|l| short_label(&l.label)).collect();
         labels.push("WLAN".into());
         labels.push("Bluetooth".into());
+        (launchers, labels)
+    }
+
+    /// Mega-Fokus: Knöpfe auf Zeilen verteilen, die in `w` passen (viele Apps: mehrere Zeilen statt aus dem Fenster).
+    fn mega_rows(ui: &Ui, labels: &[String], w: f32) -> Vec<(Vec<usize>, f32)> {
         let gap = 8.0;
-        let total: f32 = labels
-            .iter()
-            .map(|t| {
-                ui.painter()
-                    .layout_no_wrap(t.clone(), font.clone(), INK)
-                    .size()
-                    .x
-                    + 28.0
-            })
-            .sum::<f32>()
-            + gap * (labels.len().saturating_sub(1)) as f32;
+        let mut rows: Vec<(Vec<usize>, f32)> = Vec::new();
+        for (i, t) in labels.iter().enumerate() {
+            let cw = ui
+                .painter()
+                .layout_no_wrap(t.clone(), bold(14.0), INK)
+                .size()
+                .x
+                + 28.0;
+            match rows.last_mut() {
+                Some((r, rw)) if *rw + gap + cw <= w => {
+                    r.push(i);
+                    *rw += gap + cw;
+                }
+                _ => rows.push((vec![i], cw)),
+            }
+        }
+        rows
+    }
+
+    /// Mega-Fokus: Start-Knöpfe der erlaubten Apps, WLAN und Bluetooth. Die einzigen Wege aus diesem "System".
+    fn mega_bar(&mut self, ui: &mut Ui) {
+        let (launchers, labels) = self.mega_labels();
+        let gap = 8.0;
         let w = ui.available_width();
         let mut clicked: Option<usize> = None;
-        ui.allocate_ui_with_layout(
-            vec2(w, 32.0),
-            egui::Layout::left_to_right(egui::Align::Center),
-            |ui| {
-                ui.add_space(((w - total) / 2.0).max(0.0));
-                ui.spacing_mut().item_spacing.x = gap;
-                for (i, t) in labels.iter().enumerate() {
-                    if widgets::chip(ui, t, false).clicked() {
-                        clicked = Some(i);
+        for (n, (row, rw)) in Self::mega_rows(ui, &labels, w).into_iter().enumerate() {
+            if n > 0 {
+                ui.add_space(6.0);
+            }
+            ui.allocate_ui_with_layout(
+                vec2(w, 32.0),
+                egui::Layout::left_to_right(egui::Align::Center),
+                |ui| {
+                    ui.add_space(((w - rw) / 2.0).max(0.0));
+                    ui.spacing_mut().item_spacing.x = gap;
+                    for i in row {
+                        let r = widgets::chip(ui, &labels[i], false);
+                        let r = match launchers.get(i) {
+                            Some(l) if l.label != labels[i] => r.on_hover_text(&l.label),
+                            _ => r,
+                        };
+                        if r.clicked() {
+                            clicked = Some(i);
+                        }
                     }
-                }
-            },
-        );
+                },
+            );
+        }
         match clicked {
             Some(i) if i < launchers.len() => {
                 if let Err(e) = crate::mega::launch(&launchers[i]) {
@@ -1479,7 +1510,16 @@ impl FocusApp {
             .show(ui, |ui| {
                 let full = ui.available_rect_before_wrap();
                 // fester unterer Bereich: der Ring springt beim Wechsel Leerlauf <-> Fokus nicht
-                let dock_h = 238.0;
+                // Mega-Fokus mit vielen Apps: Knöpfe brauchen mehr Zeilen, der Bereich wächst mit
+                let extra_rows = if self.ctl.mega() {
+                    let (_, labels) = self.mega_labels();
+                    Self::mega_rows(ui, &labels, full.width())
+                        .len()
+                        .saturating_sub(1)
+                } else {
+                    0
+                };
+                let dock_h = 238.0 + 38.0 * extra_rows as f32;
                 let ring_area = Rect::from_min_max(full.min, pos2(full.max.x, full.max.y - dock_h));
                 let dock =
                     Rect::from_min_max(pos2(full.min.x, full.max.y - dock_h + 8.0), full.max);
@@ -1491,10 +1531,14 @@ impl FocusApp {
                 );
                 if self.ctl.active() {
                     let paused = self.ctl.paused();
-                    let label = if paused { "Weiter lernen" } else { "Pause" };
+                    let label = if paused {
+                        format!("Weiter {}", self.ctl.settings.profile.verb())
+                    } else {
+                        "Pause".to_string()
+                    };
                     let space = !ctx.memory(|m| m.focused().is_some())
                         && ui.input(|i| i.key_pressed(Key::Space));
-                    if (widgets::solid_button(&mut dock_ui, label, true).clicked() || space)
+                    if (widgets::solid_button(&mut dock_ui, &label, true).clicked() || space)
                         && self.dialogs.is_empty()
                     {
                         if paused {
@@ -1905,5 +1949,15 @@ fn pick_audio_file() -> Option<std::path::PathBuf> {
     #[cfg(not(any(windows, target_os = "macos")))]
     {
         None
+    }
+}
+
+/// Lange App-Namen auf Knöpfen kürzen (voller Name beim Drüberfahren).
+fn short_label(s: &str) -> String {
+    const MAX: usize = 22;
+    if s.chars().count() > MAX {
+        s.chars().take(MAX - 1).collect::<String>() + "…"
+    } else {
+        s.to_string()
     }
 }

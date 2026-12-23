@@ -147,7 +147,7 @@ function playSound(name, secs) {
   const src = c.createBufferSource();
   src.buffer = b;
   src.loop = secs !== 0;
-  // Eigener Ton: der gewählte Ausschnitt; sonst ganzer Ton (höchstens 30 s)
+  // Eigener Ton: der gewählte Ausschnitt; sonst ganzer Ton
   let from = 0;
   let len = Math.min(b.duration, L.CUSTOM_MAX_SECS);
   if (b === customBuf) [from, len] = L.clampClip(b.duration, clipOverride ? clipOverride[0] : settings.customStart, clipOverride ? clipOverride[1] : settings.customLen);
@@ -298,7 +298,11 @@ function tick() {
     if (session.pausedAt != null && L.pauseLeft(session, t) === 0) {
       session = L.resume(session, t);
       saveSession();
-      if (settings.sound !== "aus") playSound(settings.sound, 0);
+      if (settings.sound !== "aus") {
+        // kurzer Hinweis: ein langer eigener Ton läuft nicht minutenlang mitten im Fokus
+        playSound(settings.sound, 0);
+        stopTimer = setTimeout(stopSound, 5000);
+      }
     }
     if (L.expired(session, t)) {
       doFinish("timer");

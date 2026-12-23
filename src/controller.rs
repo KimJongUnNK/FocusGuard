@@ -600,7 +600,7 @@ impl Controller {
                 ),
             );
             // kurzer Hinweis im gewählten Ton, einmal
-            self.alarm.play_sound(self.settings.finish_sound, 0);
+            self.alarm.hint(self.settings.finish_sound, 5.0);
         }
         self.alarm.tick();
         let mega = self.mega();
@@ -818,7 +818,7 @@ impl Controller {
                     );
                 }
                 self.finish_retry = Some(Instant::now() + Duration::from_secs(10));
-                if !self.session.expired() {
+                if !self.session.expired() && !self.session.paused() {
                     self.start_worker(); // Notfall-Abbruch ging schief: Fokus läuft weiter
                 }
                 false

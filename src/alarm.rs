@@ -497,6 +497,18 @@ pub fn chime_wav() -> &'static [u8] {
     })
 }
 
+/// Spieldauer einer WAV-Datei mit 44-Byte-Kopf (wie `wav_spec` sie schreibt).
+fn wav_secs(w: &[u8]) -> f32 {
+    if w.len() <= 44 {
+        return 0.0;
+    }
+    let byte_rate = u32::from_le_bytes([w[28], w[29], w[30], w[31]]);
+    if byte_rate == 0 {
+        return 0.0;
+    }
+    (w.len() - 44) as f32 / byte_rate as f32
+}
+
 /// Komplette WAV-Datei (PCM 16 bit mono, 22050 Hz).
 pub fn siren_wav() -> &'static [u8] {
     static WAV: OnceLock<Vec<u8>> = OnceLock::new();
@@ -641,9 +653,11 @@ mod mac {
 
 impl Alarm {
     pub fn start(&mut self) {
-        if self.playing {
+        if self.playing && !self.chiming {
             return;
         }
+        // Ein Fertig-/Hinweiston läuft noch: der Alarm hat Vorrang
+        self.stop();
         self.playing = true;
         #[cfg(windows)]
         unsafe {
@@ -678,12 +692,14 @@ impl Alarm {
         };
         let Some(data) = sound.wav() else { return };
         let looped = secs > 0;
-        if looped {
-            self.playing = true; // damit stop() die Schleife beendet
-            self.chiming = true;
-            self.chime_until = (secs != UNTIL_CLICK)
-                .then(|| Instant::now() + Duration::from_secs(u64::from(secs)));
-        }
+        // Auch einmal abgespielt muss stop() ihn beenden können (eigener Ton bis 2 Min.)
+        self.playing = true;
+        self.chiming = true;
+        self.chime_until = if looped {
+            (secs != UNTIL_CLICK).then(|| Instant::now() + Duration::from_secs(u64::from(secs)))
+        } else {
+            Some(Instant::now() + Duration::from_secs_f32(wav_secs(data) + 0.3))
+        };
         #[cfg(windows)]
         unsafe {
             use windows::core::PCWSTR;
@@ -728,6 +744,15 @@ impl Alarm {
     }
 
     /// Regelmäßig aufrufen: beendet einen Fertig-Ton, dessen Zeit um ist.
+    /// Kurzer Hinweis im gewählten Ton (z.B. Pause vorbei): höchstens `max_secs` lang.
+    pub fn hint(&mut self, sound: Sound, max_secs: f32) {
+        self.play_sound(sound, 0);
+        let cap = Instant::now() + Duration::from_secs_f32(max_secs);
+        if let Some(t) = self.chime_until.as_mut() {
+            *t = (*t).min(cap);
+        }
+    }
+
     pub fn tick(&mut self) {
         if self.chime_until.is_some_and(|t| Instant::now() >= t) {
             self.stop();
@@ -760,6 +785,31 @@ impl Drop for Alarm {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn einmal_gespielter_ton_ist_stoppbar_und_alarm_hat_vorrang() {
+        let mut a = Alarm::default();
+        a.play_sound(Sound::Pling, 0);
+        assert!(
+            a.playing && a.chiming,
+            "auch \"Einmal\" muss stop() erreichen"
+        );
+        a.stop();
+        assert!(!a.playing && !a.chiming);
+        // Hinweis läuft, dann Handy: Alarm übernimmt
+        a.hint(Sound::Gong, 5.0);
+        a.start();
+        assert!(a.playing && !a.chiming);
+        // Ein-Mal-Ton endet von selbst (tick nach Ablauf)
+        let mut b = Alarm::default();
+        b.play_sound(Sound::Pling, 0);
+        b.chime_until = Some(Instant::now());
+        b.tick();
+        assert!(!b.playing);
+        let w = chime_wav();
+        assert!((wav_secs(w) - 0.7).abs() < 0.01);
+        assert_eq!(wav_secs(b"zu kurz"), 0.0);
+    }
+
     use super::*;
 
     #[test]
@@ -918,7 +968,7 @@ mod tests {
     fn looping_chime_stops_after_its_time_or_on_stop() {
         let mut a = Alarm::default();
         a.play_sound(Sound::Glocke, 0);
-        assert!(!a.chiming, "einmal = keine Schleife");
+        assert!(a.chiming && a.playing, "einmal: läuft, stop() beendet ihn");
         a.play_sound(Sound::Glocke, 1);
         assert!(a.chiming && a.playing);
         a.tick();
